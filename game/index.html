@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>半糖日常 2.0 · 街角奶茶店</title>
+<meta name="description" content="半糖日常 2.0：备料、研发、定价、团购、手工做茶、员工流水线与外卖的奶茶店经营游戏。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f2b441'/%3E%3Cpath d='M9 11h14l-2 14H11Z' fill='%23fff6e7' stroke='%232a2118' stroke-width='2'/%3E%3Cpath d='M16 9V5' stroke='%232a2118' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles/game.css">
+<link rel="stylesheet" href="styles/setup.css">
+<link rel="stylesheet" href="styles/live.css">
+</head>
+<body>
+
+<svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-cup" viewBox="0 0 24 24">
+    <path d="M7 8h10l-1 11a2.2 2.2 0 0 1-2.2 2H10.2A2.2 2.2 0 0 1 8 19L7 8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M6 8h12M12 3v5M8 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24">
+    <path d="M7 15a4 4 0 1 1 .8-7.9A5 5 0 0 1 17.5 8 3.5 3.5 0 0 1 18 15H7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M8 18l-1 2M12 18l-1 2M16 18l-1 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-close" viewBox="0 0 24 24">
+    <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24">
+    <path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="i-star" viewBox="0 0 24 24">
+    <path d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.3l-5.7 3 1.1-6.3-4.6-4.5 6.4-.9L12 2.8Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24">
+    <path d="M12 20.5S3.8 15.6 3.8 9.7A4.4 4.4 0 0 1 12 6.9a4.4 4.4 0 0 1 8.2 2.8c0 5.9-8.2 10.8-8.2 10.8Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24">
+    <path d="M12 2.5l1.8 6.2 6.2 1.8-6.2 1.8L12 18.5l-1.8-6.2L4 10.5l6.2-1.8L12 2.5Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24">
+    <rect x="5" y="10" width="14" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+    <path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/>
+  </symbol>
+</svg>
+
+<header class="flowbar" id="flowbar" hidden>
+  <div class="flow-brand">半糖日常 <em>2.0</em></div>
+  <ol class="flow-steps" id="flow-steps">
+    <li data-step="prep"><b>1</b><span>准备</span></li>
+    <li data-step="service"><b>2</b><span>营业</span></li>
+    <li data-step="closing"><b>3</b><span>打烊</span></li>
+    <li data-step="settle"><b>4</b><span>日结</span></li>
+  </ol>
+  <button class="flow-restart" type="button" id="btn-home">回到标题</button>
+</header>
+
+<div class="error-banner" id="error-banner" hidden></div>
+
+<header class="hud" id="hud" hidden>
+  <div class="brand">
+    <span class="brand-mark"><svg class="ic"><use href="#i-cup"/></svg></span>
+    <span class="brand-text"><b>半糖日常</b><small>街角奶茶店 2.0</small></span>
+  </div>
+  <div class="hud-divider"></div>
+  <div class="day-chip">
+    <b>第 <span id="hud-day">1</span> 天</b>
+    <span id="hud-weather">晴 · 24°</span>
+  </div>
+  <div class="hud-stats">
+    <div class="stat"><span class="stat-k">现金</span><b class="stat-v" id="hud-cash">¥3,000</b></div>
+    <div class="stat"><span class="stat-k">口碑</span><div class="rep-wrap"><span class="stars" id="hud-stars">★★★☆☆</span><span class="rep-num" id="hud-rep">60</span></div></div>
+    <div class="stat"><span class="stat-k">时间</span><b class="stat-v hud-time" id="hud-time">08:00</b></div>
+  </div>
+  <div class="hud-actions">
+    <span class="hud-phase" id="hud-phase">准备中</span>
+    <button class="icon-btn" type="button" id="btn-pause" aria-label="暂停" title="暂停" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </button>
+    <button class="icon-btn" type="button" id="btn-help" aria-label="玩法说明">?</button>
+  </div>
+</header>
+
+<main>
+  <!-- ================= 标题 ================= -->
+  <section class="screen screen-title" id="screen-title">
+    <div class="title-grid">
+      <div class="title-copy">
+        <span class="title-kicker">15 天 · 从一家街角小店开始</span>
+        <h1 class="title-h1">半糖<span class="hl">日常</span></h1>
+        <p class="title-en">HALF SUGAR DAYS · 2.0</p>
+        <p class="title-sub">备料、研发、定价、宣传、做茶、雇人、送外卖。把一杯奶茶的每一个环节，都做成自己的小店。</p>
+        <div class="title-actions">
+          <button class="btn btn-primary btn-lg" type="button" id="btn-new">新开一家 <svg class="ic" style="width:16px;height:16px"><use href="#i-arrow"/></svg></button>
+          <button class="btn" type="button" id="btn-continue" hidden>继续经营</button>
+          <button class="btn btn-ghost" type="button" data-help>玩法说明</button>
+        </div>
+        <div class="title-feats">
+          <span class="feat">30 款饮品 · 41 种原料</span>
+          <span class="feat">研发树 · 设备升级</span>
+          <span class="feat">店员流水线 · 外卖</span>
+          <span class="feat">错误出杯 · 真实评价</span>
+          <span class="feat">15 天经营评级</span>
+        </div>
+        <p class="title-foot" id="title-save-note">单机试玩 · 自动存档 · 所有插画与物料均由代码绘制</p>
+      </div>
+      <div class="hero-art">
+        <span class="floaty f1">★</span>
+        <span class="floaty f2">✳</span>
+        <span class="floaty f3">♥</span>
+        <div class="hero-frame"><div class="scene-mount" aria-hidden="true"></div></div>
+        <div class="hero-sticker">今日营业中</div>
+        <div class="hero-caption"><b>半糖日常 2.0</b>从备料台到外卖箱，一整家店都由你打理。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 游戏世界 ================= -->
+  <section class="screen world" id="screen-world" hidden>
+    <div class="world-grid">
+      <div class="stage-card" id="stage-card">
+        <div class="scene-mount" aria-hidden="true"></div>
+        <div class="stage-top">
+          <span class="scene-tag" id="stage-tag">准备中</span>
+          <span class="stage-weather" id="stage-weather"><i class="sun-dot"></i> 晴 · 24°</span>
+        </div>
+        <div class="stage-customer" id="stage-customer" hidden>
+          <div class="speech"><span id="stage-bubble"></span></div>
+          <div class="stage-person">
+            <div class="stage-avatar" id="stage-avatar"></div>
+            <span class="stage-name" id="stage-name">小鹿</span>
+            <span class="patience-mini" id="patience-mini"><i id="patience-mini-fill"></i></span>
+          </div>
+        </div>
+        <div class="stage-bottom">
+          <span class="stage-hint" id="stage-hint">先备料，再开门。</span>
+          <span class="queue-pill" id="stage-queue">第 1 天</span>
+        </div>
+        <div id="stage-notes" aria-hidden="true"></div>
+        <div id="serve-fx" aria-hidden="true"></div>
+      </div>
+
+      <div class="work-card" id="work-card">
+        <div class="work-head">
+          <div>
+            <p class="eyebrow" id="work-eyebrow">DAY 1 · PREP</p>
+            <h1 id="work-title">开店准备</h1>
+          </div>
+          <div class="work-head-actions">
+            <button class="icon-btn" type="button" id="btn-pause-head" aria-label="暂停" title="暂停" hidden>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+            </button>
+            <span class="work-badge" id="work-badge">第 1 天</span>
+          </div>
+        </div>
+        <div class="work-body" id="work-body">
+          <div class="screen-root" id="setup-root"></div>
+          <div class="screen-root" id="service-root" hidden></div>
+          <div class="screen-root" id="closing-root" hidden></div>
+        </div>
+      </div>
+    </div>
+    <footer class="world-footer">半糖日常 2.0 · 原型版 · 所有数据均可从存档恢复</footer>
+  </section>
+
+  <!-- ================= 日结 ================= -->
+  <section class="screen screen-settle" id="screen-settle" hidden>
+    <div id="settle-root"></div>
+  </section>
+</main>
+
+<!-- ================= 暂停 ================= -->
+<div class="pause-screen" id="pause-screen" hidden>
+  <div class="pause-card">
+    <p class="eyebrow">TAKE A BREATH</p>
+    <h2>已暂停</h2>
+    <p id="pause-copy">顾客耐心、备料与外卖时限都不会流失。准备好再继续。</p>
+    <button class="btn btn-primary btn-lg" type="button" id="btn-resume">继续营业 →</button>
+    <span class="pause-note">按 P 或 Esc 继续</span>
+  </div>
+</div>
+
+<!-- ================= 玩法说明 ================= -->
+<div class="modal-mask" id="help-mask" hidden>
+  <div class="modal help-modal" id="help-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <header class="modal-head">
+      <div class="modal-title">
+        <p class="eyebrow">HOW TO RUN THE SHOP</p>
+        <h2 id="help-title">从备料到日结</h2>
+      </div>
+      <button class="icon-btn modal-close" type="button" data-close-help aria-label="关闭玩法说明"><svg class="ic"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="help-steps">
+      <div class="help-step"><span class="help-num">1</span><div><b>备料</b><p>在茶炉、珍珠锅、蒸锅、水果台、奶盖台同时开工；在品质窗口内起锅，备好的原料有保质期。备多了会剩，备少了会缺。</p></div></div>
+      <div class="help-step"><span class="help-num">2</span><div><b>菜单、定价、宣传、研发</b><p>给饮品定价、开团购、买研发节点解锁新原料/配方、升级设备、招聘店员、设置外卖平台。</p></div></div>
+      <div class="help-step"><span class="help-num">3</span><div><b>营业 · 做茶</b><p>看订单小票与配方，选杯型/茶底/奶基/奶盖/水果/小料/糖冰。做错也能出杯，但评价会低；随做随卖，也可以让店员流水线自动制作。</p></div></div>
+      <div class="help-step"><span class="help-num">4</span><div><b>打烊 · 日结</b><p>处理剩余原料与废杯，支付工资/房租/平台费，查看评价和明天的研发方向。15 天后评级。</p></div></div>
+    </div>
+    <p class="help-note">试玩版包含完整的一天到多天经营；品牌与产品仅作灵感参考，不使用真实 Logo。随时按 P 暂停。</p>
+    <div class="help-actions"><button class="btn btn-primary" type="button" data-close-help>知道了，去开店 →</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<template id="scene-template">
+<svg class="scene-svg" viewBox="0 0 760 700" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="半糖日常奶茶店内部插画">
+  <defs>
+    <pattern id="p-wall" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.5" fill="#e8d3b8" opacity=".75"/>
+    </pattern>
+    <clipPath id="p-window">
+      <rect x="48" y="154" width="254" height="224" rx="10"/>
+    </clipPath>
+  </defs>
+  <rect width="760" height="700" fill="#f8ebd9"/>
+  <rect width="760" height="700" fill="url(#p-wall)"/>
+  <rect y="424" width="760" height="276" fill="#f1ddc4"/>
+  <g stroke="#e3c8aa" stroke-width="2">
+    <line x1="64" y1="424" x2="64" y2="700"/>
+    <line x1="190" y1="424" x2="190" y2="700"/>
+    <line x1="316" y1="424" x2="316" y2="700"/>
+    <line x1="442" y1="424" x2="442" y2="700"/>
+    <line x1="568" y1="424" x2="568" y2="700"/>
+    <line x1="694" y1="424" x2="694" y2="700"/>
+  </g>
+  <line x1="0" y1="424" x2="760" y2="424" stroke="#2a2118" stroke-width="4"/>
+
+  <!-- 窗 -->
+  <g>
+    <rect x="40" y="146" width="270" height="240" rx="16" fill="#2a2118"/>
+    <rect x="48" y="154" width="254" height="224" rx="10" fill="#c4e1f2"/>
+    <g clip-path="url(#p-window)">
+      <rect x="48" y="154" width="254" height="224" fill="#c4e1f2"/>
+      <g fill="#eef7fc">
+        <ellipse cx="104" cy="206" rx="42" ry="17"/>
+        <ellipse cx="130" cy="193" rx="25" ry="13"/>
+        <ellipse cx="242" cy="181" rx="35" ry="14"/>
+        <ellipse cx="268" cy="191" rx="24" ry="11"/>
+      </g>
+      <g fill="#a9c9dc">
+        <rect x="55" y="300" width="45" height="80" rx="4"/>
+        <rect x="107" y="278" width="37" height="102" rx="4"/>
+        <rect x="151" y="312" width="50" height="68" rx="4"/>
+        <rect x="208" y="288" width="42" height="92" rx="4"/>
+        <rect x="262" y="308" width="32" height="72" rx="4"/>
+      </g>
+      <g fill="#f8ebd9" opacity=".72">
+        <rect x="63" y="314" width="8" height="9" rx="1"/>
+        <rect x="115" y="292" width="7" height="8" rx="1"/>
+        <rect x="159" y="324" width="8" height="8" rx="1"/>
+        <rect x="216" y="300" width="7" height="8" rx="1"/>
+        <rect x="269" y="320" width="7" height="8" rx="1"/>
+      </g>
+      <g class="rain" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity=".82">
+        <line x1="72" y1="160" x2="58" y2="192"/>
+        <line x1="110" y1="160" x2="96" y2="192"/>
+        <line x1="148" y1="160" x2="134" y2="192"/>
+        <line x1="186" y1="160" x2="172" y2="192"/>
+        <line x1="224" y1="160" x2="210" y2="192"/>
+        <line x1="262" y1="160" x2="248" y2="192"/>
+        <line x1="90" y1="228" x2="76" y2="260"/>
+        <line x1="128" y1="228" x2="114" y2="260"/>
+        <line x1="166" y1="228" x2="152" y2="260"/>
+        <line x1="204" y1="228" x2="190" y2="260"/>
+        <line x1="242" y1="228" x2="228" y2="260"/>
+        <line x1="280" y1="228" x2="266" y2="260"/>
+        <line x1="72" y1="300" x2="58" y2="332"/>
+        <line x1="110" y1="300" x2="96" y2="332"/>
+        <line x1="148" y1="300" x2="134" y2="332"/>
+        <line x1="186" y1="300" x2="172" y2="332"/>
+        <line x1="224" y1="300" x2="210" y2="332"/>
+        <line x1="262" y1="300" x2="248" y2="332"/>
+      </g>
+    </g>
+    <rect x="40" y="146" width="270" height="240" rx="16" fill="none" stroke="#2a2118" stroke-width="8"/>
+    <line x1="175" y1="154" x2="175" y2="378" stroke="#2a2118" stroke-width="6"/>
+    <line x1="48" y1="266" x2="302" y2="266" stroke="#2a2118" stroke-width="6"/>
+    <rect x="28" y="384" width="294" height="18" rx="8" fill="#c98a5e" stroke="#2a2118" stroke-width="3"/>
+    <g>
+      <path d="M76 384h36l-6 -34H82Z" fill="#ef7d9a" stroke="#2a2118" stroke-width="3"/>
+      <path d="M94 350c-14-20-10-36 0-36s14 16 0 36Z" fill="#7fae6f" stroke="#2a2118" stroke-width="3"/>
+      <path d="M94 350c18-18 30-12 24 2-6 10-18 6-24-2Z" fill="#5c8f55" stroke="#2a2118" stroke-width="3"/>
+    </g>
+  </g>
+
+  <!-- 钟与层板 -->
+  <g>
+    <circle cx="386" cy="212" r="42" fill="#fff7ea" stroke="#2a2118" stroke-width="4"/>
+    <circle cx="386" cy="212" r="33" fill="none" stroke="#e7d3b8" stroke-width="2"/>
+    <line x1="386" y1="212" x2="386" y2="190" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
+    <line x1="386" y1="212" x2="402" y2="220" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="386" cy="212" r="4" fill="#ef7d9a"/>
+    <text x="386" y="270" text-anchor="middle" font-size="9" fill="#9b836d" letter-spacing="2.4" font-family="inherit">SWEET TIME</text>
+  </g>
+  <g>
+    <rect x="332" y="302" width="120" height="12" rx="4" fill="#c98a5e" stroke="#2a2118" stroke-width="3"/>
+    <rect x="342" y="270" width="22" height="32" rx="4" fill="#ef7d9a" stroke="#2a2118" stroke-width="3"/>
+    <rect x="344" y="266" width="18" height="6" rx="3" fill="#fff7ea" stroke="#2a2118" stroke-width="2"/>
+    <rect x="374" y="274" width="26" height="28" rx="4" fill="#f2b441" stroke="#2a2118" stroke-width="3"/>
+    <path d="M412 302v-18M412 288c-8-10-14-4-8 3M412 288c8-10 14-4 8 3" fill="none" stroke="#5c8f55" stroke-width="4" stroke-linecap="round"/>
+    <rect x="404" y="284" width="16" height="18" rx="4" fill="#7fae6f" stroke="#2a2118" stroke-width="2.5"/>
+  </g>
+
+  <!-- 今日特调黑板 -->
+  <g transform="rotate(-1.2 590 252)">
+    <rect x="462" y="136" width="258" height="232" rx="14" fill="#2a2118" stroke="#2a2118" stroke-width="4"/>
+    <rect x="472" y="146" width="238" height="212" rx="8" fill="none" stroke="#fff6e7" stroke-opacity=".5" stroke-width="2" stroke-dasharray="4 7"/>
+    <text x="591" y="178" text-anchor="middle" font-size="10.5" letter-spacing="4" fill="#e7c9a4" font-family="inherit">TODAY'S SPECIAL</text>
+    <text class="chalk-name" x="591" y="218" text-anchor="middle" font-size="31" font-weight="900" fill="#fff6e7" letter-spacing="2" font-family="inherit">多肉葡萄</text>
+    <circle cx="591" cy="248" r="22" fill="#f2b441" stroke="#fff6e7" stroke-width="2"/>
+    <text class="chalk-price" x="591" y="255" text-anchor="middle" font-size="15" font-weight="900" fill="#2a2118" font-family="inherit">¥22</text>
+    <text x="591" y="298" text-anchor="middle" font-size="10.5" fill="#d8c0a6" letter-spacing="1" font-family="inherit">四季春 · 芝士奶盖 · 葡萄</text>
+    <line x1="505" y1="316" x2="677" y2="316" stroke="#fff6e7" stroke-opacity=".22" stroke-width="1.5" stroke-dasharray="3 5"/>
+    <text x="591" y="339" text-anchor="middle" font-size="9.5" fill="#b9a087" letter-spacing="2" font-family="inherit">10:00 — 21:00</text>
+    <path d="M686 154l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1Z" fill="#ef7d9a" stroke="#fff6e7" stroke-width="1.5"/>
+  </g>
+
+  <!-- 吊灯 -->
+  <g>
+    <line x1="385" y1="104" x2="385" y2="170" stroke="#2a2118" stroke-width="3"/>
+    <path d="M347 170q38 32 76 0Z" fill="#f2b441" stroke="#2a2118" stroke-width="3"/>
+    <ellipse cx="385" cy="171" rx="38" ry="7" fill="#fff0c9" stroke="#2a2118" stroke-width="3"/>
+    <circle cx="385" cy="176" r="6" fill="#ffe7a3"/>
+    <path d="M349 174 423 174 466 424 304 424Z" fill="#f2b441" opacity=".055"/>
+  </g>
+
+  <!-- 店员 -->
+  <g>
+    <path d="M306 556c6-100 44-118 80-118 38 0 74 20 80 118Z" fill="#fff6e7" stroke="#2a2118" stroke-width="3"/>
+    <path d="M338 556c4-80 22-94 48-94 28 0 44 16 48 94Z" fill="#7fae6f" stroke="#2a2118" stroke-width="3"/>
+    <path d="M348 476v78M424 476v78" stroke="#5c8f55" stroke-width="3" stroke-dasharray="4 5"/>
+    <circle cx="386" cy="414" r="34" fill="#f6c6a8" stroke="#2a2118" stroke-width="3"/>
+    <path d="M352 411c-2-31 14-45 36-45 24 0 36 18 32 44-11-15-21-19-33-17-14-2-24 4-35 18Z" fill="#4a3226" stroke="#2a2118" stroke-width="3"/>
+    <circle cx="421" cy="381" r="13" fill="#4a3226" stroke="#2a2118" stroke-width="3"/>
+    <circle cx="420" cy="381" r="4" fill="#ef7d9a"/>
+    <circle cx="374" cy="416" r="3" fill="#2a2118"/>
+    <circle cx="398" cy="416" r="3" fill="#2a2118"/>
+    <path d="M378 428q8 7 16 0" fill="none" stroke="#2a2118" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="364" cy="425" r="5" fill="#ef7d9a" opacity=".38"/>
+    <circle cx="408" cy="425" r="5" fill="#ef7d9a" opacity=".38"/>
+    <path d="M368 458q18 14 36 0" fill="none" stroke="#2a2118" stroke-width="2"/>
+    <rect x="370" y="500" width="32" height="22" rx="5" fill="#fff6e7" stroke="#2a2118" stroke-width="2"/>
+    <path d="M378 511h16" stroke="#2a2118" stroke-width="2"/>
+  </g>
+
+  <!-- 柜台 -->
+  <g>
+    <rect x="0" y="512" width="760" height="26" fill="#8f5a3c" stroke="#2a2118" stroke-width="4"/>
+    <rect x="0" y="538" width="760" height="162" fill="#eacaab" stroke="#2a2118" stroke-width="4"/>
+    <g fill="#f7e4cf" stroke="#2a2118" stroke-width="2.5">
+      <rect x="24" y="560" width="150" height="112" rx="10"/>
+      <rect x="194" y="560" width="150" height="112" rx="10"/>
+      <rect x="364" y="560" width="150" height="112" rx="10"/>
+      <rect x="534" y="560" width="150" height="112" rx="10"/>
+    </g>
+    <g fill="#c98a5e" opacity=".8">
+      <circle cx="99" cy="616" r="4"/>
+      <circle cx="269" cy="616" r="4"/>
+      <circle cx="439" cy="616" r="4"/>
+      <circle cx="609" cy="616" r="4"/>
+    </g>
+    <rect x="0" y="684" width="760" height="16" fill="#a9663f" opacity=".35"/>
+  </g>
+
+  <!-- 柜台上的物件 -->
+  <g>
+    <!-- 收银机 -->
+    <rect x="44" y="438" width="112" height="76" rx="8" fill="#fff6e7" stroke="#2a2118" stroke-width="3"/>
+    <rect x="54" y="448" width="58" height="28" rx="4" fill="#2a2118"/>
+    <rect x="59" y="453" width="34" height="4" rx="2" fill="#7fae6f"/>
+    <rect x="59" y="461" width="22" height="3" rx="1.5" fill="#f2b441"/>
+    <g fill="#c98a5e">
+      <rect x="119" y="450" width="9" height="8" rx="2"/>
+      <rect x="131" y="450" width="9" height="8" rx="2"/>
+      <rect x="119" y="462" width="9" height="8" rx="2"/>
+      <rect x="131" y="462" width="9" height="8" rx="2"/>
+    </g>
+    <rect x="57" y="484" width="86" height="20" rx="4" fill="#f2b441" stroke="#2a2118" stroke-width="2"/>
+    <path d="M138 438v-16h18v16" fill="#fff6e7" stroke="#2a2118" stroke-width="2.5"/>
+    <!-- 杯子与蒸汽 -->
+    <g>
+      <path d="M216 468h44l-5 42h-34Z" fill="#fff6e7" stroke="#2a2118" stroke-width="3"/>
+      <path d="M220 481h36l-4 25h-28Z" fill="#c98a5e"/>
+      <g fill="#3a2a1f">
+        <circle cx="230" cy="500" r="3"/>
+        <circle cx="240" cy="503" r="3"/>
+        <circle cx="249" cy="499" r="3"/>
+      </g>
+      <path d="M244 468v-10" stroke="#2a2118" stroke-width="6" stroke-linecap="round"/>
+      <path d="M244 470l12-18" stroke="#ef7d9a" stroke-width="4" stroke-linecap="round"/>
+      <g fill="none" stroke="#fff6e7" stroke-width="5" stroke-linecap="round" opacity=".8">
+        <path class="steam-path" d="M231 452c-10-16 10-24 0-40"/>
+        <path class="steam-path s2" d="M250 450c-8-14 10-22 2-36"/>
+      </g>
+    </g>
+    <!-- 小费罐 -->
+    <g>
+      <path d="M582 480h44v34a8 8 0 0 1-8 8h-28a8 8 0 0 1-8-8Z" fill="#dff3ee" stroke="#2a2118" stroke-width="3" opacity=".95"/>
+      <path d="M582 480h44" stroke="#2a2118" stroke-width="3"/>
+      <circle cx="596" cy="498" r="6" fill="#f2b441" stroke="#2a2118" stroke-width="1.5"/>
+      <circle cx="610" cy="503" r="6" fill="#f2b441" stroke="#2a2118" stroke-width="1.5"/>
+      <text x="604" y="526" text-anchor="middle" font-size="8" font-weight="900" fill="#6b5543" font-family="inherit">TIPS</text>
+    </g>
+    <!-- 猫 -->
+    <g>
+      <path d="M676 500c-38 0-48-13-32-25 13-10 38-7 47 5 8 10 4 20-15 20Z" fill="#f2b441" stroke="#2a2118" stroke-width="3"/>
+      <circle cx="712" cy="486" r="18" fill="#f2b441" stroke="#2a2118" stroke-width="3"/>
+      <path d="M700 474l-4-13 13 6ZM722 470l5-13 5 13Z" fill="#f2b441" stroke="#2a2118" stroke-width="2.5"/>
+      <path d="M706 487q4 4 8 0M722 487q3 3 6 0" fill="none" stroke="#2a2118" stroke-width="2" stroke-linecap="round"/>
+      <path d="M730 492q12-2 10 8" fill="none" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="716" cy="494" r="2" fill="#ef7d9a"/>
+      <path d="M660 492q-10 6 2 12" fill="none" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- 遮阳棚 -->
+  <g>
+    <g stroke="#2a2118" stroke-width="3">
+      <path d="M0 0h76v96a38 38 0 0 1-76 0Z" fill="#fff6e7"/>
+      <path d="M76 0h76v96a38 38 0 0 1-76 0Z" fill="#f2b441"/>
+      <path d="M152 0h76v96a38 38 0 0 1-76 0Z" fill="#fff6e7"/>
+      <path d="M228 0h76v96a38 38 0 0 1-76 0Z" fill="#f2b441"/>
+      <path d="M304 0h76v96a38 38 0 0 1-76 0Z" fill="#fff6e7"/>
+      <path d="M380 0h76v96a38 38 0 0 1-76 0Z" fill="#f2b441"/>
+      <path d="M456 0h76v96a38 38 0 0 1-76 0Z" fill="#fff6e7"/>
+      <path d="M532 0h76v96a38 38 0 0 1-76 0Z" fill="#f2b441"/>
+      <path d="M608 0h76v96a38 38 0 0 1-76 0Z" fill="#fff6e7"/>
+      <path d="M684 0h76v96a38 38 0 0 1-76 0Z" fill="#f2b441"/>
+    </g>
+    <rect x="0" y="94" width="760" height="10" fill="#2a2118" opacity=".07"/>
+    <!-- 招牌 -->
+    <g transform="rotate(-1 380 62)">
+      <path d="M276 96l-6-14M484 96l6-14" stroke="#2a2118" stroke-width="3"/>
+      <rect x="248" y="22" width="264" height="70" rx="12" fill="#fff6e7" stroke="#2a2118" stroke-width="4"/>
+      <rect x="255" y="29" width="250" height="56" rx="8" fill="none" stroke="#e3c8aa" stroke-width="1.5" stroke-dasharray="4 5"/>
+      <text x="380" y="54" text-anchor="middle" font-size="29" font-weight="900" fill="#2a2118" letter-spacing="3" font-family="inherit">半糖日常</text>
+      <text x="380" y="73" text-anchor="middle" font-size="8" fill="#6b5543" letter-spacing="2.5" font-family="inherit">MILK TEA &amp; DAYDREAMS</text>
+      <circle cx="496" cy="33" r="10" fill="#ef7d9a" stroke="#2a2118" stroke-width="2"/>
+      <path d="M496 28l1.6 4.6 4.8.3-3.8 3 1.2 4.7-3.8-2.7-3.8 2.7 1.2-4.7-3.8-3 4.8-.3Z" fill="#fff6e7"/>
+    </g>
+  </g>
+</svg>
+</template>
+
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/art.js"></script>
+<script src="js/ui/shell.js"></script>
+<script src="js/ui/setup.js"></script>
+<script src="js/ui/service.js"></script>
+<script src="js/ui/closing.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

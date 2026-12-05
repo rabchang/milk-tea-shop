@@ -1,0 +1,11 @@
+{
+  "name": "bansugar-days",
+  "version": "2.0.0",
+  "private": true,
+  "description": "半糖日常 2.0：备料、研发、定价、团购、手工做茶、员工流水线与外卖的单机奶茶店经营游戏",
+  "scripts": {
+    "test": "node --test game/tests/data.test.js game/tests/core.test.js game/tests/integration.test.js game/tests/fixes.test.js",
+    "serve": "node game/tools/serve.mjs",
+    "smoke": "node game/tools/smoke.mjs"
+  }
+}

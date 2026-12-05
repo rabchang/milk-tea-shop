@@ -1,0 +1,1492 @@
+/* 半糖日常 2.0 · 准备阶段 UI（备料 / 菜单定价 / 团购活动 / 研发设备 / 员工 / 外卖）
+ * 只读 state、只调用 MT.Core / MT.Data / MT.UI.Shell / MTArt / MT.App；不复制任何评分、需求或库存规则。
+ * 契约：MT.UI.Setup.init(root) + MT.UI.Setup.render(state, root)，root = #setup-root。
+ */
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------
+  // 静态词表（纯展示，不含规则）
+  // ---------------------------------------------------------------
+  const TABS = [
+    { id: 'prep', label: '备料' },
+    { id: 'menu', label: '菜单定价' },
+    { id: 'campaign', label: '团购活动' },
+    { id: 'research', label: '研发设备' },
+    { id: 'staff', label: '员工' },
+    { id: 'platform', label: '外卖' }
+  ];
+
+  const PREP_STATIONS = [
+    { id: 'tea', name: '茶炉', glyph: '茶', color: '#cfe0a3', hint: '茶底' },
+    { id: 'pearl', name: '珍珠锅', glyph: '珠', color: '#e3b98f', hint: '珍珠 / 小料' },
+    { id: 'steam', name: '蒸锅', glyph: '蒸', color: '#c3b0e2', hint: '芋泥 / 麻薯' },
+    { id: 'fruit', name: '水果台', glyph: '果', color: '#f3ae94', hint: '鲜果' },
+    { id: 'foam', name: '奶盖台', glyph: '盖', color: '#f2d59b', hint: '芝士 / 奶霜' }
+  ];
+
+  const STAFF_STATION_LABEL = {
+    prep: '备料岗', maker: '制作岗', packer: '打包岗', rider: '外送岗', manager: '管理岗', none: '未排班'
+  };
+  const STAFF_CAP_STATIONS = ['prep', 'maker', 'packer', 'rider', 'manager'];
+
+  const CHANNEL_LABEL = { walkin: '堂食', delivery: '外卖', groupbuy: '团购' };
+  const CHANNEL_GLYPH = { walkin: '店', delivery: '骑', groupbuy: '团' };
+  const STATUS_LABEL = { idle: '空闲', working: '忙碌', break: '休息中' };
+  const FLAG_LABEL = {
+    staffHiring: '招聘许可', platformBlue: '小蓝外卖', platformYellow: '小黄外卖',
+    tutorialDone: '新手引导', endingSeen: '结局'
+  };
+
+  const PLATFORMS = [
+    { id: 'blue', name: '小蓝外卖', glyph: '蓝', color: '#7fb7e8', feeKey: 'blueFee', nodeId: 'platform_blue', flag: 'platformBlue' },
+    { id: 'yellow', name: '小黄外卖', glyph: '黄', color: '#f2b441', feeKey: 'yellowFee', nodeId: 'platform_yellow', flag: 'platformYellow' }
+  ];
+
+  const EQUIPMENT_LABEL = {
+    teaSlots: '茶炉位', brewSpeed: '萃茶速度', teaQuality: '茶汤品质',
+    toppingSlots: '小料锅位', toppingSpeed: '小料速度', toppingYield: '小料出成', prepSpeed: '备料速度',
+    foamYield: '奶盖出成', foamSpeed: '奶盖速度', foamQuality: '奶盖品质',
+    sealSpeed: '封口速度', sealQuality: '封口品质',
+    shelfMult: '保质期', batchSlots: '批次上限', batchQuality: '批次品质',
+    stations: '制作工位', makeSpeed: '制作速度',
+    bagCapacity: '保温箱容量', deliverySpeed: '配送速度'
+  };
+  const EQUIPMENT_PERCENT = new Set([
+    'brewSpeed', 'toppingSpeed', 'prepSpeed', 'foamSpeed', 'sealSpeed', 'makeSpeed', 'deliverySpeed', 'shelfMult'
+  ]);
+
+  const CHANNELS = [
+    { id: 'all', label: '全部' },
+    { id: 'walkin', label: '堂食' },
+    { id: 'delivery', label: '外卖' },
+    { id: 'groupbuy', label: '团购' }
+  ];
+
+  // ---------------------------------------------------------------
+  // 模块闭包状态（render 不重置）
+  // ---------------------------------------------------------------
+  let activeTab = 'prep';
+  let prepBatches = {};            // ingredientId -> 1..3
+  let menuQuery = '';
+  let menuBrand = 'all';
+  let campaignChannel = 'all';
+  let selectedCampaign = null;
+  let pendingFireId = null;
+  let flash = null;                // 最近一次失败原因（成功 / 关闭后清除）
+  let composingSearch = false;
+  let pointerHeld = false;
+  let pointerDownAt = 0;
+  let pointerBound = false;
+  let pendingFireTimer = null;
+  let rootEl = null;
+
+  // ---------------------------------------------------------------
+  // 基础引用与格式化
+  // ---------------------------------------------------------------
+  function win() { return typeof window !== 'undefined' ? window : null; }
+  function data() { const w = win(); return (w && w.MT && w.MT.Data) || {}; }
+  function core() { const w = win(); return (w && w.MT && w.MT.Core) || null; }
+  function app() { const w = win(); return (w && w.MT && w.MT.App) || null; }
+  function stateNow() { const a = app(); return a && a.getState ? a.getState() : null; }
+  function list(key) { const v = data()[key]; return Array.isArray(v) ? v : []; }
+  function byId(arr, id) { return arr.find(x => x && x.id === id) || null; }
+
+  function ingDef(id) { return byId(list('INGREDIENTS'), id); }
+  function drinkDef(id) { return byId(list('DRINKS'), id); }
+  function roleDef(id) { return byId(list('STAFF_ROLES'), id); }
+  function researchNodeDef(id) { return byId(list('RESEARCH'), id); }
+  function equipmentLineDef(id) { return byId(list('EQUIPMENT'), id); }
+
+  function ingLabel(id) { const i = ingDef(id); return i ? i.name : String(id == null ? '—' : id); }
+  function ingGlyph(id) { const i = ingDef(id); return i ? (i.glyph || '·') : '·'; }
+  function ingColor(id) { const i = ingDef(id); return i ? (i.color || '#f2d59b') : '#f2d59b'; }
+  function drinkLabel(id) { const d = drinkDef(id); return d ? d.name : String(id == null ? '—' : id); }
+  function prepStationName(id) {
+    const st = PREP_STATIONS.find(x => x.id === id);
+    return st ? st.name : String(id);
+  }
+  function prepStationDef(id) { return PREP_STATIONS.find(x => x.id === id) || null; }
+
+  function num(v, fallback) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
+  function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  function shell() { const w = win(); return (w && w.MT && w.MT.UI && w.MT.UI.Shell) || null; }
+
+  function fmtMoney(n) {
+    const sh = shell();
+    if (sh && typeof sh.fmtMoney === 'function') return sh.fmtMoney(num(n, 0));
+    return (num(n, 0) < 0 ? '−' : '') + '¥' + Math.abs(Math.round(num(n, 0))).toLocaleString('zh-CN');
+  }
+  function coin(n) {
+    const v = Math.round(num(n, 0) * 10) / 10;
+    const abs = Math.abs(v);
+    const text = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
+    return (v < 0 ? '−' : '') + '¥' + text;
+  }
+  function timeText(minute) {
+    const sh = shell();
+    if (sh && typeof sh.timeText === 'function') return sh.timeText(num(minute, 0));
+    const m = Math.max(0, Math.floor(num(minute, 0)));
+    const h = Math.floor(m / 60) % 24;
+    const mm = m % 60;
+    return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  }
+  function pct(v) { return Math.round(num(v, 0) * 100) + '%'; }
+  function mult(v) { const n = num(v, 1); return '×' + (Math.round(n * 100) / 100).toFixed(2); }
+  function stars(n) {
+    const full = clamp(Math.round(num(n, 0)), 0, 5);
+    return '★'.repeat(full) + '☆'.repeat(5 - full);
+  }
+  function pips(n, max) {
+    const total = max || 5;
+    const on = clamp(Math.round(num(n, 0)), 0, total);
+    let out = '<span class="setup-pips">';
+    for (let i = 0; i < total; i++) out += '<i class="' + (i < on ? 'is-on' : '') + '"></i>';
+    return out + '</span>';
+  }
+
+  function artCup(def, size) {
+    const w = win();
+    const art = w && w.MTArt;
+    if (!art || typeof art.cup !== 'function' || !def) return '';
+    try {
+      const build = Object.assign({}, def.recipe || {}, { size: '大杯' });
+      return art.cup(build, size || 34) || '';
+    } catch (e) { return ''; }
+  }
+  function artAvatar(seed, color) {
+    const w = win();
+    const art = w && w.MTArt;
+    if (!art || typeof art.avatar !== 'function') return '';
+    const n = typeof seed === 'string' ? seed.charCodeAt(0) : num(seed, 0);
+    try {
+      return art.avatar({
+        bg: '#fff3d9',
+        shirt: color || '#5bc6b4',
+        hair: ['#4a3226', '#2d2420', '#7a4a2e', '#3c2d34'][Math.abs(n) % 4],
+        style: ['bob', 'short', 'bun'][Math.abs(n) % 3],
+        accessory: ['glasses', 'clip', 'earring', null][Math.abs(n) % 4]
+      }) || '';
+    } catch (e) { return ''; }
+  }
+
+  function tagName(id) {
+    const tags = data().TAGS || {};
+    return tags[id] ? tags[id].name : String(id);
+  }
+  function categoryLabel(id) {
+    const c = (data().LABELS || {}).CATEGORY || {};
+    return c[id] || id;
+  }
+
+  function safeForecast(s) {
+    const empty = {
+      walkins: 0, conversion: 0, walkinOrders: 0, deliveryOrders: 0, groupBuyOrders: 0,
+      expectedOrders: 0, platformOrders: { blue: 0, yellow: 0 }, byDrink: [], priceIndex: 1, stars: 0
+    };
+    try {
+      const c = core();
+      const f = c && c.forecast(s);
+      return f && Array.isArray(f.byDrink) ? f : empty;
+    } catch (e) { return empty; }
+  }
+  function weatherOf(s) {
+    try { const c = core(); return c && c.weather ? c.weather(s) : null; } catch (e) { return null; }
+  }
+  function eventOf(s) {
+    try { const c = core(); return c && c.event ? c.event(s) : null; } catch (e) { return null; }
+  }
+
+  function isIngredientUnlocked(s, id) {
+    const c = core();
+    if (c && c.unlockedIngredient) return !!c.unlockedIngredient(s, id);
+    return !!(s.research && (s.research.ingredients || []).includes(id));
+  }
+  function isDrinkUnlocked(s, id) {
+    const c = core();
+    if (c && c.unlockedDrink) return !!c.unlockedDrink(s, id);
+    return !!(s.research && (s.research.drinks || []).includes(id));
+  }
+  function menuEntryOf(s, id) {
+    const c = core();
+    if (c && c.menuEntry) return c.menuEntry(s, id);
+    return (s.menu || []).find(m => m && m.drinkId === id) || null;
+  }
+
+  function roleLabel(id) {
+    const r = roleDef(id);
+    return r ? r.name : String(id);
+  }
+  function roleStation(id) {
+    const r = roleDef(id);
+    return r && r.station ? r.station : 'none';
+  }
+  function stationLabel(id) { return STAFF_STATION_LABEL[id] || String(id); }
+
+  function unlockText(unlocks) {
+    if (!unlocks) return '—';
+    const parts = [];
+    (unlocks.ingredients || []).forEach(id => {
+      const i = ingDef(id);
+      parts.push(i ? i.name : id);
+    });
+    (unlocks.drinks || []).forEach(id => {
+      const d = drinkDef(id);
+      parts.push(d ? d.name : id);
+    });
+    (unlocks.flags || []).forEach(f => parts.push(FLAG_LABEL[f] || f));
+    return parts.length ? parts.join('、') : '—';
+  }
+
+  function recipeText(recipe) {
+    if (!recipe) return '—';
+    const parts = [];
+    if (recipe.tea) parts.push(categoryLabel('tea') + ' ' + ingLabel(recipe.tea));
+    if (recipe.milk) parts.push(categoryLabel('milk') + ' ' + ingLabel(recipe.milk));
+    if (recipe.foam) parts.push(categoryLabel('foam') + ' ' + ingLabel(recipe.foam));
+    if (recipe.fruit) parts.push(categoryLabel('fruit') + ' ' + ingLabel(recipe.fruit));
+    const toppings = Array.isArray(recipe.toppings) ? recipe.toppings : (recipe.toppings ? [recipe.toppings] : []);
+    if (toppings.length) parts.push(categoryLabel('topping') + ' ' + toppings.map(ingLabel).join(' + '));
+    const syrups = Array.isArray(recipe.syrup) ? recipe.syrup : (recipe.syrup ? [recipe.syrup] : []);
+    if (syrups.length) parts.push(categoryLabel('syrup') + ' ' + syrups.map(ingLabel).join(' + '));
+    return parts.length ? parts.join(' · ') : '—';
+  }
+
+  function effectText(effects) {
+    const keys = Object.keys(effects || {});
+    if (!keys.length) return '—';
+    return keys.map(k => {
+      const label = EQUIPMENT_LABEL[k] || k;
+      if (EQUIPMENT_PERCENT.has(k)) return label + ' +' + Math.round(num(effects[k], 0) * 100) + '%';
+      return label + ' +' + num(effects[k], 0);
+    }).join(' · ');
+  }
+
+  function equipmentSummary(eff) {
+    if (!eff) return '';
+    const chips = [];
+    chips.push('茶炉位 ' + num(eff.teaSlots, 1));
+    chips.push('制作工位 ' + num(eff.stations, 1));
+    chips.push('保温箱 ' + num(eff.bagCapacity, 1));
+    chips.push('保质期 +' + Math.round((num(eff.shelfMult, 1) - 1) * 100) + '%');
+    chips.push('封口速度 +' + Math.round((num(eff.sealSpeed, 1) - 1) * 100) + '%');
+    chips.push('奶盖出成 +' + num(eff.foamBonus, 0));
+    chips.push('珍珠出成 +' + num(eff.pearlBonus, 0));
+    return chips.join(' · ');
+  }
+
+  function deliveryCfg() {
+    const b = data().BALANCE || {};
+    return b.delivery || {};
+  }
+
+  // ---------------------------------------------------------------
+  // MT.App 反馈
+  // ---------------------------------------------------------------
+  function toast(message) {
+    const a = app();
+    if (a && typeof a.toast === 'function') a.toast(String(message == null ? '' : message));
+  }
+  function refresh() {
+    const a = app();
+    if (a && typeof a.refresh === 'function') a.refresh();
+  }
+  function persist() {
+    const a = app();
+    if (a && typeof a.save === 'function') {
+      try { a.save(true); } catch (e) { /* App 内部已提示存档失败 */ }
+    }
+  }
+  function succeeded(message) {
+    flash = null;
+    if (message) toast(message);
+    persist();
+    refresh();
+  }
+  function failed(reason) {
+    const text = reason || '操作失败';
+    flash = text;
+    toast(text);
+    refresh();
+  }
+  function neutral() { refresh(); }
+
+  function setTab(id) {
+    if (!TABS.some(t => t.id === id)) return;
+    activeTab = id;
+    flash = null;
+    const root = rootEl || (typeof document !== 'undefined' ? document.getElementById('setup-root') : null);
+    const scroller = root && root.parentElement;
+    if (scroller && typeof scroller.scrollTop === 'number') scroller.scrollTop = 0;
+    refresh();
+  }
+
+  // ---------------------------------------------------------------
+  // 焦点 / 指针保护：250ms 重渲染既不丢输入焦点，也不吞掉点击
+  // ---------------------------------------------------------------
+  function captureFocus(root) {
+    try {
+      if (typeof document === 'undefined') return null;
+      const ae = document.activeElement;
+      if (!ae || ae === document.body) return null;
+      if (!root.contains || !root.contains(ae)) return null;
+      const key = ae.getAttribute && ae.getAttribute('data-fkey');
+      if (!key) return null;
+      const snap = { key: key };
+      if (typeof ae.selectionStart === 'number') snap.sel = [ae.selectionStart, ae.selectionEnd];
+      return snap;
+    } catch (e) { return null; }
+  }
+  function restoreFocus(root, snap) {
+    if (!snap || !root || typeof root.querySelector !== 'function') return;
+    try {
+      const el = root.querySelector('[data-fkey="' + snap.key + '"]');
+      if (!el) return;
+      if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+      if (snap.sel && typeof el.setSelectionRange === 'function') {
+        const len = String(el.value == null ? '' : el.value).length;
+        el.setSelectionRange(Math.min(snap.sel[0], len), Math.min(snap.sel[1], len));
+      }
+    } catch (e) { /* 忽略焦点恢复失败 */ }
+  }
+  function shouldSkipRender() {
+    if (composingSearch) return true;
+    // 按住鼠标（mousedown→mouseup）期间不换 DOM，避免点击目标被移除导致 click 丢失。
+    return pointerHeld && (Date.now() - pointerDownAt) < 4000;
+  }
+
+  // ---------------------------------------------------------------
+  // 渲染入口
+  // ---------------------------------------------------------------
+  function render(state, root) {
+    if (!state || !root) return;
+    if (!core()) {
+      root.innerHTML = '<div class="empty-hint">核心脚本 core.js 未加载，无法渲染准备阶段。</div>';
+      return;
+    }
+    if (shouldSkipRender()) return;
+    const snap = captureFocus(root);
+    root.innerHTML = buildHTML(state);
+    restoreFocus(root, snap);
+  }
+
+  function buildHTML(s) {
+    const f = safeForecast(s);
+    const tabId = TABS.some(t => t.id === activeTab) ? activeTab : 'prep';
+    let body = '';
+    if (tabId === 'menu') body = renderMenu(s, f);
+    else if (tabId === 'campaign') body = renderCampaign(s, f);
+    else if (tabId === 'research') body = renderResearch(s, f);
+    else if (tabId === 'staff') body = renderStaff(s, f);
+    else if (tabId === 'platform') body = renderPlatform(s, f);
+    else body = renderPrep(s, f);
+    return '<div class="setup-shell">' + renderHead(s, f) + renderTabs(s) +
+      '<div class="setup-body" role="tabpanel" aria-label="' + tabLabel(tabId) + '">' + body + '</div></div>';
+  }
+
+  function tabLabel(id) {
+    const t = TABS.find(x => x.id === id);
+    return t ? t.label : '准备';
+  }
+
+  // ---------------------------------------------------------------
+  // 顶部：日期 / 天气 / 事件 / 现金 / 时间 / 客流 / 口碑 / 开门
+  // ---------------------------------------------------------------
+  function renderHead(s, f) {
+    const clock = s.clock || { minute: 0 };
+    const w = weatherOf(s);
+    const ev = eventOf(s);
+    const weatherName = w ? w.name : '晴';
+    const weatherMult = w ? num(w.demandMult, 1) : 1;
+    const openMin = num((data().BALANCE || {}).openMinute, 600);
+    const minute = num(clock.minute, 0);
+    const remain = Math.max(0, openMin - Math.floor(minute));
+    const late = minute >= openMin;
+    const repStars = core().starsForRep ? core().starsForRep(s.rep) : Math.round(num(s.rep, 0) / 20);
+    const flashHTML = flash
+      ? '<p class="setup-warn" role="status"><span>' + esc(flash) + '</span>' +
+        '<button type="button" class="setup-warn-x" data-act="dismiss-flash" aria-label="关闭提示">×</button></p>'
+      : '';
+    return '<header class="setup-head">' +
+      '<div class="setup-head-top">' +
+        '<div class="setup-head-title">' +
+          '<p class="eyebrow">DAY ' + esc(s.day) + ' · PREP · 开店准备</p>' +
+          '<div class="setup-head-line">' +
+            '<h2>第 ' + esc(s.day) + ' 天</h2>' +
+            '<span class="setup-weather">' + esc(weatherName) + (weatherMult !== 1 ? ' · 客流 ' + mult(weatherMult) : '') + '</span>' +
+            (ev ? '<span class="setup-event" title="' + esc(ev.desc) + '">事件 · ' + esc(ev.name) + '</span>' : '') +
+          '</div>' +
+          '<div class="setup-head-chips">' +
+            '<span class="chip">现金 <b>' + fmtMoney(num(s.cash, 0)) + '</b></span>' +
+            '<span class="chip">时间 <b>' + timeText(minute) + '</b></span>' +
+            '<span class="chip">口碑 <b class="setup-stars">' + stars(repStars) + '</b> ' + Math.round(num(s.rep, 0)) + '</span>' +
+            '<span class="chip' + (late ? ' is-warn' : '') + '">' +
+              (late
+                ? '已过 ' + timeText(openMin) + '，晚开门客流会下降'
+                : '距 ' + timeText(openMin) + ' 开门还有 ' + remain + ' 游戏分钟') +
+            '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="setup-head-actions">' +
+          '<div class="setup-forecast">' +
+            '<span class="setup-kpi-k">客流预测</span>' +
+            '<b class="setup-kpi-v">' + num(f.expectedOrders, 0) + ' 单</b>' +
+            '<span class="setup-kpi-sub">进店 ' + num(f.walkins, 0) + ' 人 · 转化 ' + pct(f.conversion) + '</span>' +
+            '<span class="setup-kpi-sub">堂食 ' + num(f.walkinOrders, 0) + ' · 外卖 ' + num(f.deliveryOrders, 0) + ' · 团购 ' + num(f.groupBuyOrders, 0) + '</span>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary setup-open" data-act="open-shop">开门营业 →</button>' +
+        '</div>' +
+      '</div>' + flashHTML +
+    '</header>';
+  }
+
+  function renderTabs(s) {
+    const activeCount = core().activeMenu ? core().activeMenu(s).length : (s.menu || []).filter(m => m.active).length;
+    const tasks = (s.prepTasks || []).length;
+    const campaigns = (s.campaigns || []).length;
+    const owned = (s.research && s.research.nodes ? s.research.nodes : []).length;
+    const roster = (s.staff && s.staff.roster ? s.staff.roster : []).length;
+    const maxStaff = num(s.staff && s.staff.max, 6);
+    const platformsOn = PLATFORMS.filter(p => s.platforms && s.platforms[p.id] && s.platforms[p.id].enabled).length;
+    const badges = {
+      prep: tasks ? String(tasks) : '',
+      menu: String(activeCount),
+      campaign: campaigns + '/2',
+      research: owned + '/' + list('RESEARCH').length,
+      staff: roster + '/' + maxStaff,
+      platform: platformsOn ? platformsOn + '/2' : ''
+    };
+    const buttons = TABS.map(t => {
+      const active = activeTab === t.id;
+      const badge = badges[t.id];
+      return '<button type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') + '"' +
+        ' class="setup-tab' + (active ? ' is-active' : '') + '" data-act="tab" data-tab="' + t.id + '">' +
+        '<span>' + t.label + '</span>' +
+        (badge ? '<span class="setup-tab-badge">' + esc(badge) + '</span>' : '') +
+      '</button>';
+    }).join('');
+    return '<nav class="setup-tabs" role="tablist" aria-label="准备阶段功能">' + buttons + '</nav>';
+  }
+
+  // ---------------------------------------------------------------
+  // 备料
+  // ---------------------------------------------------------------
+  function renderPrep(s) {
+    const tasks = s.prepTasks || [];
+    const stationHTML = PREP_STATIONS.map(st => renderStation(s, st)).join('');
+    let batchTotal = 0;
+    (s.batches || []).forEach(b => { batchTotal += num(b.servings, 0); });
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout"><b>备料台</b>：5 个工位可以同时开工，设备会加快速度 / 增加出成。' +
+        '起锅时机决定备料品质，完美窗口内起锅品质最高；打烊后剩余原料不保留。</div>' +
+      '<div class="setup-stations">' + stationHTML + '</div>' +
+      '<div class="setup-grid-2">' +
+        '<section class="setup-card">' +
+          '<header class="setup-card-head"><div><p class="eyebrow">IN PROGRESS</p><h3>进行中的备料</h3></div>' +
+            '<span class="setup-badge">' + tasks.length + ' 项</span></header>' +
+          renderPrepTasks(s) +
+        '</section>' +
+        '<section class="setup-card">' +
+          '<header class="setup-card-head"><div><p class="eyebrow">STOCK</p><h3>库存与保质</h3></div>' +
+            '<span class="setup-badge">' + batchTotal + ' 份</span></header>' +
+          renderStock(s) +
+        '</section>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderStation(s, st) {
+    const activeTasks = (s.prepTasks || []).filter(t => t.station === st.id);
+    const c = core();
+    const all = list('INGREDIENTS').filter(i => {
+      if (!i || i.pantry) return false;
+      if (num(i.prepMin, 0) <= 0) return false;
+      return c && c.prepStationFor ? c.prepStationFor(i.id) === st.id : false;
+    });
+    const unlocked = all.filter(i => isIngredientUnlocked(s, i.id));
+    const locked = all.filter(i => !isIngredientUnlocked(s, i.id));
+    const ordered = unlocked.concat(locked);
+    const items = ordered.map(i => renderStationItem(s, st, i, unlocked.includes(i))).join('');
+    return '<article class="setup-station" style="--station-color:' + esc(st.color) + '">' +
+      '<header class="setup-station-head">' +
+        '<span class="setup-station-glyph">' + esc(st.glyph) + '</span>' +
+        '<div class="setup-station-title"><b>' + esc(st.name) + '</b>' +
+          '<span>' + esc(st.hint) + ' · 可备 ' + unlocked.length + ' 种' +
+          (locked.length ? ' · 未解锁 ' + locked.length + ' 种' : '') + '</span></div>' +
+        '<span class="setup-station-state' + (activeTasks.length ? ' is-busy' : '') + '">' +
+          (activeTasks.length ? '进行中 ' + activeTasks.length : '空闲') + '</span>' +
+      '</header>' +
+      '<div class="setup-ing-list">' +
+        (items || '<p class="setup-note">这个工位暂时没有需要备料的原料。</p>') +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderStationItem(s, st, ing, unlocked) {
+    const batches = clamp(Math.round(num(prepBatches[ing.id], 1)), 1, 3);
+    const costPerBatch = num(ing.cost, 0) * num(ing.yield, 1);
+    const totalCost = costPerBatch * batches;
+    const node = !unlocked ? researchNodeDef(ing.unlock) : null;
+    const meta = '成本 ' + coin(costPerBatch) + '/批 · 出成 ' + num(ing.yield, 1) + ' 份/批 · ' +
+      num(ing.prepMin, 0) + ' 分钟';
+    let controls = '';
+    if (unlocked) {
+      controls = '<div class="setup-ing-controls">' +
+        '<div class="setup-stepper">' +
+          '<button type="button" class="setup-step" data-act="prep-batches" data-ing="' + esc(ing.id) + '" data-dir="-1"' +
+            ' aria-label="' + esc(ing.name) + '减少一批"' + (batches <= 1 ? ' disabled' : '') + '>−</button>' +
+          '<span class="setup-count">' + batches + ' 批<em>约 ' + (num(ing.yield, 1) * batches) + ' 份</em></span>' +
+          '<button type="button" class="setup-step" data-act="prep-batches" data-ing="' + esc(ing.id) + '" data-dir="1"' +
+            ' aria-label="' + esc(ing.name) + '增加一批"' + (batches >= 3 ? ' disabled' : '') + '>+</button>' +
+        '</div>' +
+        '<button type="button" class="btn btn-sm setup-start" data-act="start-prep"' +
+          ' data-ing="' + esc(ing.id) + '" data-station="' + esc(st.id) + '">开始备料 · ' + coin(totalCost) + '</button>' +
+      '</div>';
+    } else {
+      controls = '<div class="setup-ing-controls"><span class="setup-lock">未解锁 · ' +
+        (node ? '需研发「' + esc(node.name) + '」' : '暂不可备料') + '</span></div>';
+    }
+    return '<div class="setup-ing' + (unlocked ? '' : ' is-locked') + '">' +
+      '<div class="setup-ing-main">' +
+        '<span class="setup-ing-glyph" style="background:' + esc(ingColor(ing.id)) + '">' + esc(ingGlyph(ing.id)) + '</span>' +
+        '<div class="setup-ing-name"><b>' + esc(ing.name) + '</b><span>' + esc(meta) + '</span></div>' +
+        '<span class="setup-tag ' + (unlocked ? 'is-ok' : 'is-lock') + '">' + (unlocked ? '已解锁' : '未解锁') + '</span>' +
+      '</div>' +
+      controls +
+    '</div>';
+  }
+
+  function renderPrepTasks(s) {
+    const tasks = s.prepTasks || [];
+    if (!tasks.length) {
+      return '<div class="empty-hint">还没有进行中的备料。<br>在工位里选好批数，点「开始备料」即可。</div>';
+    }
+    const c = core();
+    const nowMin = num((s.clock || {}).minute, 0);
+    const statusLabel = { brewing: '备料中', perfect: '完美窗口', good: '尚可起锅', late: '已过窗口' };
+    return '<div class="setup-task-list">' + tasks.map(t => {
+      const progress = num(c && c.prepTaskProgress ? c.prepTaskProgress(s, t) : 0, 0);
+      const status = (c && c.prepTaskStatus ? c.prepTaskStatus(s, t) : 'brewing') || 'brewing';
+      const hint = status === 'perfect'
+        ? '现在起锅品质最高！'
+        : status === 'good'
+          ? '已离开完美窗口，品质会略降'
+          : status === 'late'
+            ? '错过最佳时机，品质会明显下降'
+            : '预计 ' + timeText(num(t.readyAt, 0)) + ' 可起锅';
+      const remain = Math.max(0, num(t.readyAt, 0) - nowMin);
+      const winStart = num(t.readyAt, 0) - 4;
+      const winEnd = num(t.readyAt, 0) + 4;
+      const progressPct = Math.min(100, Math.round(progress * 100));
+      return '<article class="setup-task is-' + status + '">' +
+        '<div class="setup-task-head">' +
+          '<div class="setup-task-title"><b>' + esc(ingLabel(t.ingredientId)) + ' × ' + num(t.batches, 1) + ' 批</b>' +
+            '<span>' + esc(prepStationName(t.station)) + ' · ' + esc(hint) + '</span></div>' +
+          '<span class="setup-status is-' + status + '">' + (statusLabel[status] || status) + '</span>' +
+        '</div>' +
+        '<div class="setup-progress"><i style="width:' + progressPct + '%"></i></div>' +
+        '<div class="setup-task-meta">' +
+          '<span>进度 ' + progressPct + '%</span>' +
+          '<span>完美窗口 ' + timeText(winStart) + '–' + timeText(winEnd) + '</span>' +
+          '<span>' + (remain > 0 ? '还需 ' + Math.ceil(remain) + ' 游戏分钟' : '已经可以起锅') + '</span>' +
+        '</div>' +
+        '<div class="setup-task-actions">' +
+          '<span class="setup-note">起锅太早或太晚都会掉品质。</span>' +
+          '<button type="button" class="btn btn-sm btn-primary" data-act="collect-prep" data-id="' + esc(t.id) + '">起锅收取</button>' +
+        '</div>' +
+      '</article>';
+    }).join('') + '</div>';
+  }
+
+  function renderStock(s) {
+    const nowMin = num((s.clock || {}).minute, 0);
+    const agg = {};
+    (s.batches || []).forEach(b => {
+      if (!b) return;
+      const servings = num(b.servings, 0);
+      if (servings <= 0) return;
+      const key = b.ingredientId;
+      if (!agg[key]) agg[key] = { servings: 0, qualitySum: 0, expiresAt: Infinity, count: 0 };
+      const a = agg[key];
+      a.servings += servings;
+      a.qualitySum += num(b.quality, 0) * servings;
+      a.expiresAt = Math.min(a.expiresAt, num(b.expiresAt, 0));
+      a.count++;
+    });
+    const ids = Object.keys(agg).sort((x, y) => agg[x].expiresAt - agg[y].expiresAt);
+    const rows = ids.map(id => {
+      const a = agg[id];
+      const q = a.servings ? Math.round(a.qualitySum / a.servings) : 0;
+      const shelf = a.expiresAt === Infinity ? 0 : Math.round(a.expiresAt - nowMin);
+      const low = shelf <= 60;
+      return '<div class="setup-stock-row' + (low ? ' is-low' : '') + '">' +
+        '<span class="setup-ing-glyph" style="background:' + esc(ingColor(id)) + '">' + esc(ingGlyph(id)) + '</span>' +
+        '<div class="setup-stock-main"><b>' + esc(ingLabel(id)) + '</b>' +
+          '<span>' + a.servings + ' 份 · 品质 ' + q + ' · ' + a.count + ' 个批次</span></div>' +
+        '<span class="setup-shelf">' + (shelf > 0 ? '保质剩 ' + shelf + ' 分钟' : '已过期') + '</span>' +
+      '</div>';
+    }).join('');
+    const pantry = list('INGREDIENTS').filter(i => i && i.pantry && isIngredientUnlocked(s, i.id));
+    const pantryHTML = pantry.length
+      ? '<p class="setup-pantry">常备（免备料）：' + pantry.map(i => esc(i.name)).join('、') + '</p>'
+      : '';
+    if (!rows) return '<div class="empty-hint">还没有备好的原料。</div>' + pantryHTML;
+    return '<div class="setup-stock-list">' + rows + '</div>' + pantryHTML;
+  }
+
+  // ---------------------------------------------------------------
+  // 菜单定价
+  // ---------------------------------------------------------------
+  function renderMenu(s, f) {
+    const byDrink = {};
+    (f.byDrink || []).forEach(x => { if (x) byDrink[x.drinkId] = x; });
+    const allDrinks = list('DRINKS');
+    const rows = [];
+    (s.menu || []).forEach(entry => {
+      const d = drinkDef(entry.drinkId);
+      if (d) rows.push({ d: d, entry: entry });
+    });
+    const inMenu = new Set((s.menu || []).map(m => m.drinkId));
+    allDrinks.forEach(d => { if (d && !inMenu.has(d.id)) rows.push({ d: d, entry: null }); });
+
+    const brands = [];
+    const brandCount = {};
+    allDrinks.forEach(d => {
+      if (!d || !d.brand) return;
+      if (!Object.prototype.hasOwnProperty.call(brandCount, d.brand)) { brandCount[d.brand] = 0; brands.push(d.brand); }
+      brandCount[d.brand]++;
+    });
+
+    const q = menuQuery.trim().toLowerCase();
+    const filtered = rows.filter(item => {
+      const d = item.d;
+      if (menuBrand !== 'all' && d.brand !== menuBrand) return false;
+      if (!q) return true;
+      return String(d.name).toLowerCase().indexOf(q) >= 0 ||
+        String(d.brand).toLowerCase().indexOf(q) >= 0 ||
+        (d.tags || []).some(t => String(tagName(t)).toLowerCase().indexOf(q) >= 0);
+    });
+
+    const activeMenu = core().activeMenu ? core().activeMenu(s) : [];
+    const activeCount = activeMenu.length;
+    const avgPrice = activeMenu.length
+      ? activeMenu.reduce((sum, m) => sum + num(m.price, 0), 0) / activeMenu.length
+      : 0;
+    const totalMenu = rows.filter(x => x.entry).length;
+    const lockedCount = rows.filter(x => !isDrinkUnlocked(s, x.d.id)).length;
+
+    const filterHTML = '<div class="setup-filterbar">' +
+      '<label class="setup-search">' +
+        '<span class="setup-search-k">搜索</span>' +
+        '<input type="search" data-fkey="menu-search" value="' + esc(menuQuery) + '"' +
+          ' placeholder="饮品名 / 品牌 / 标签" aria-label="搜索饮品">' +
+      '</label>' +
+      (menuQuery ? '<button type="button" class="setup-clear" data-act="clear-search">清除</button>' : '') +
+      '<div class="setup-chipbar">' +
+        '<button type="button" class="setup-chip' + (menuBrand === 'all' ? ' is-active' : '') + '" data-act="brand-filter" data-brand="all">' +
+          '全部<em>' + allDrinks.length + '</em></button>' +
+        brands.map(b => '<button type="button" class="setup-chip' + (menuBrand === b ? ' is-active' : '') + '"' +
+          ' data-act="brand-filter" data-brand="' + esc(b) + '">' + esc(b) + '<em>' + brandCount[b] + '</em></button>').join('') +
+      '</div>' +
+    '</div>';
+
+    const summary = '<div class="setup-summary">' +
+      '<span>菜单 <b>' + totalMenu + '</b> 款</span>' +
+      '<span>在售 <b>' + activeCount + '</b> 款</span>' +
+      '<span>在售均价 <b>' + coin(avgPrice) + '</b></span>' +
+      '<span>价格指数 <b>' + (Math.round(num(f.priceIndex, 1) * 100) / 100).toFixed(2) + '</b></span>' +
+      '<span>预计订单 <b>' + num(f.expectedOrders, 0) + '</b> 单</span>' +
+      '<span>转化 <b>' + pct(f.conversion) + '</b></span>' +
+      (lockedCount ? '<span>未解锁 <b>' + lockedCount + '</b> 款</span>' : '') +
+    '</div>';
+
+    const listHTML = filtered.length
+      ? filtered.map(item => renderMenuRow(s, byDrink, item)).join('')
+      : '<div class="empty-hint">没有匹配的饮品，换个关键词或品牌试试。</div>';
+
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout"><b>菜单定价</b>：售价影响点单转化，也决定每杯毛利；外卖价单独设置。' +
+        '停售的饮品不会出现在点单列表。「建议价」是该饮品的默认售价。</div>' +
+      filterHTML + summary +
+      '<div class="setup-menu-list">' + listHTML + '</div>' +
+    '</div>';
+  }
+
+  function renderMenuRow(s, byDrink, item) {
+    const d = item.d;
+    const entry = item.entry;
+    const unlocked = isDrinkUnlocked(s, d.id);
+    const makeable = core().isDrinkMakeable ? !!core().isDrinkMakeable(s, d.id) : false;
+    const cost = num(core().foodCost ? core().foodCost(d.id) : 0, 0);
+    const price = entry ? num(entry.price, d.price) : num(d.price, 20);
+    const deliveryPrice = entry ? num(entry.deliveryPrice, price + 2) : num(d.price, 20) + 2;
+    const margin = price - cost;
+    const attraction = byDrink[d.id] ? num(byDrink[d.id].weight, 0) : null;
+    const node = !unlocked ? researchNodeDef(d.unlock) : null;
+    const active = !!(entry && entry.active);
+    const tags = (d.tags || []).slice(0, 2)
+      .map(t => '<span class="setup-tag">' + esc(tagName(t)) + '</span>').join('');
+    const statusTags =
+      (unlocked
+        ? (active ? '<span class="setup-tag is-on">在售</span>' : '<span class="setup-tag">停售</span>') +
+          (makeable ? '<span class="setup-tag is-ok">可做</span>' : '<span class="setup-tag is-warn">缺料</span>')
+        : '<span class="setup-tag is-lock">未解锁</span>') +
+      (tags ? tags : '');
+    let controls;
+    if (unlocked && entry) {
+      controls = '<div class="setup-menu-controls">' +
+        '<div class="setup-price-row"><span class="setup-price-k">售价</span>' +
+          '<button type="button" class="setup-step" data-act="menu-price" data-id="' + esc(d.id) + '" data-dir="-5" aria-label="' + esc(d.name) + '降价 5 元">−5</button>' +
+          '<button type="button" class="setup-step" data-act="menu-price" data-id="' + esc(d.id) + '" data-dir="-1" aria-label="' + esc(d.name) + '降价 1 元">−1</button>' +
+          '<b class="setup-price">' + coin(price) + '</b>' +
+          '<button type="button" class="setup-step" data-act="menu-price" data-id="' + esc(d.id) + '" data-dir="1" aria-label="' + esc(d.name) + '涨价 1 元">+1</button>' +
+          '<button type="button" class="setup-step" data-act="menu-price" data-id="' + esc(d.id) + '" data-dir="5" aria-label="' + esc(d.name) + '涨价 5 元">+5</button>' +
+        '</div>' +
+        '<div class="setup-price-row"><span class="setup-price-k">外卖</span>' +
+          '<button type="button" class="setup-step" data-act="menu-delivery" data-id="' + esc(d.id) + '" data-dir="-1" aria-label="' + esc(d.name) + '外卖降价 1 元">−1</button>' +
+          '<b class="setup-price">' + coin(deliveryPrice) + '</b>' +
+          '<button type="button" class="setup-step" data-act="menu-delivery" data-id="' + esc(d.id) + '" data-dir="1" aria-label="' + esc(d.name) + '外卖涨价 1 元">+1</button>' +
+        '</div>' +
+        '<button type="button" class="btn btn-sm setup-toggle" data-act="menu-toggle" data-id="' + esc(d.id) + '">' +
+          (active ? '停售' : '上架') + '</button>' +
+      '</div>';
+    } else {
+      controls = '<div class="setup-menu-controls"><span class="setup-reason">' +
+        (unlocked ? '研发后自动加入菜单' : (node ? '需研发「' + esc(node.name) + '」' : '尚未解锁')) +
+      '</span></div>';
+    }
+    const meta = '<div class="setup-menu-meta">' +
+      '<span>成本 <b>' + coin(cost) + '</b></span>' +
+      '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b></span>' +
+      '<span>建议价 <b>' + coin(num(d.price, 0)) + '</b></span>' +
+      '<span>点单权重 <b>' + (attraction == null ? (active ? '—' : '未在售') : '×' + (Math.round(attraction * 100) / 100).toFixed(2)) + '</b></span>' +
+    '</div>';
+    return '<article class="setup-menu-row' + (unlocked ? '' : ' is-locked') + (active ? '' : ' is-off') + '">' +
+      '<span class="setup-menu-cup">' + artCup(d, 34) + '</span>' +
+      '<div class="setup-menu-main">' +
+        '<div class="setup-menu-name"><b>' + esc(d.name) + '</b>' +
+          '<span class="setup-brand">' + esc(d.brand) + '</span>' + statusTags + '</div>' +
+        '<div class="setup-menu-recipe">' + esc(recipeText(d.recipe)) + '</div>' +
+        meta +
+      '</div>' +
+      controls +
+    '</article>';
+  }
+
+  // ---------------------------------------------------------------
+  // 团购活动
+  // ---------------------------------------------------------------
+  function renderCampaign(s, f) {
+    const templates = list('CAMPAIGNS');
+    const filtered = campaignChannel === 'all'
+      ? templates
+      : templates.filter(t => t.channel === campaignChannel);
+    const selected = selectedCampaign ? byId(templates, selectedCampaign) : null;
+
+    const channelBar = '<div class="setup-chipbar">' +
+      CHANNELS.map(ch => '<button type="button" class="setup-chip' + (campaignChannel === ch.id ? ' is-active' : '') + '"' +
+        ' data-act="campaign-channel" data-channel="' + ch.id + '">' + ch.label + '</button>').join('') +
+    '</div>';
+
+    const cards = filtered.length ? filtered.map(t => {
+      const active = selectedCampaign === t.id;
+      return '<button type="button" class="setup-promo' + (active ? ' is-active' : '') + '"' +
+        ' data-act="pick-campaign" data-id="' + esc(t.id) + '">' +
+        '<span class="setup-promo-glyph" style="background:' + esc(promoColor(t)) + '">' + esc(CHANNEL_GLYPH[t.channel] || '券') + '</span>' +
+        '<b>' + esc(t.name) + '</b>' +
+        '<span class="setup-promo-desc">' + esc(t.desc) + '</span>' +
+        '<span class="setup-promo-fx">' +
+          '<span>' + esc(CHANNEL_LABEL[t.channel] || t.channel) + '</span>' +
+          '<span>单量 +' + pct(t.orderBoost) + '</span>' +
+          '<span>客单价 ' + mult(t.avgPriceMult) + '</span>' +
+          '<span>客流 +' + num(t.fixedTraffic, 0) + '</span>' +
+        '</span>' +
+        '<span class="setup-promo-foot">额度 ' + num(t.quota, 0) + ' 单 · ' + num(t.days, 0) + ' 天 · 费用 ' + coin(num(t.cost, 0)) + '</span>' +
+      '</button>';
+    }).join('') : '<div class="empty-hint">这个渠道暂时没有可签的活动模板。</div>';
+
+    const detail = selected ? renderCampaignDetail(s, selected) : '<p class="setup-note">点选一个活动模板查看签约详情。</p>';
+
+    const activeList = (s.campaigns || []);
+    const activeHTML = activeList.length
+      ? '<div class="setup-campaign-list">' + activeList.map(c => {
+        const tpl = byId(templates, c.templateId);
+        return '<article class="setup-campaign">' +
+          '<div class="setup-campaign-main">' +
+            '<div class="setup-campaign-name"><b>' + esc(c.label || (tpl ? tpl.name : '门店活动')) + '</b>' +
+              '<span class="setup-tag">' + esc(CHANNEL_LABEL[c.channel] || c.channel) + '</span></div>' +
+            '<div class="setup-campaign-fx">' +
+              '<span>剩余额度 ' + num(c.remaining, 0) + '/' + num(c.quota, 0) + ' 单</span>' +
+              '<span>剩 ' + num(c.daysLeft, 0) + ' 天</span>' +
+              '<span>单量 +' + pct(c.orderBoost) + '</span>' +
+              '<span>客单价 ' + mult(c.avgPriceMult) + '</span>' +
+            '</div>' +
+            '<p class="setup-note">签约成本 ' + coin(num(c.cost, 0)) +
+              '；额度用完或到期自动结束，提前结束不退费。</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-sm" data-act="remove-campaign" data-id="' + esc(c.id) + '">提前结束</button>' +
+        '</article>';
+      }).join('') + '</div>'
+      : '<div class="empty-hint">还没有进行中的活动。活动会在开门时计入排单。</div>';
+
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout"><b>团购与活动</b>：签约后立刻提升预计客流，并按单量增幅（orderBoost）增加订单；' +
+        '成交价按客单价系数打折。同一时间最多 2 个活动，渠道决定活动面向堂食、外卖还是团购客流。' +
+        '今日预计活动订单 <b>' + num(f.groupBuyOrders, 0) + '</b> 单。</div>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">CAMPAIGNS</p><h3>选择活动模板</h3></div>' +
+          '<span class="setup-badge">' + activeList.length + '/2 进行中</span></header>' +
+        channelBar +
+        '<div class="setup-promo-grid">' + cards + '</div>' +
+        detail +
+      '</section>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">RUNNING</p><h3>进行中的活动</h3></div>' +
+          '<span class="setup-badge">' + activeList.length + '/2</span></header>' +
+        activeHTML +
+      '</section>' +
+    '</div>';
+  }
+
+  function promoColor(t) {
+    return ({ walkin: '#f6c6a8', delivery: '#a9c9e8', groupbuy: '#c8e0b4' })[t.channel] || '#f2d59b';
+  }
+
+  function renderCampaignDetail(s, t) {
+    const running = (s.campaigns || []).length;
+    let reason = '';
+    if (running >= 2) reason = '最多同时进行 2 个活动';
+    else if (num(s.cash, 0) < num(t.cost, 0)) reason = '现金不足，签约需要 ' + coin(num(t.cost, 0));
+    const disabled = !!reason;
+    return '<div class="setup-detail">' +
+      '<div class="setup-detail-main">' +
+        '<b>' + esc(t.name) + ' · ' + esc(CHANNEL_LABEL[t.channel] || t.channel) + '</b>' +
+        '<p class="setup-note">' + esc(t.desc) + '</p>' +
+        '<div class="setup-detail-fx">' +
+          '<span>客流 +' + num(t.fixedTraffic, 0) + '</span>' +
+          '<span>单量 +' + pct(t.orderBoost) + '</span>' +
+          '<span>客单价 ' + mult(t.avgPriceMult) + '</span>' +
+          '<span>额度 ' + num(t.quota, 0) + ' 单</span>' +
+          '<span>持续 ' + num(t.days, 0) + ' 天</span>' +
+          (num(t.platformFee, 0) ? '<span>平台费 ' + coin(num(t.platformFee, 0)) + '/单</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="setup-detail-action">' +
+        '<span class="setup-cost">签约费用 <b>' + coin(num(t.cost, 0)) + '</b></span>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="add-campaign" data-id="' + esc(t.id) + '"' +
+          (disabled ? ' disabled' : '') + '>签约活动</button>' +
+        (reason ? '<span class="setup-reason">' + esc(reason) + '</span>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  // ---------------------------------------------------------------
+  // 研发 & 设备
+  // ---------------------------------------------------------------
+  function renderResearch(s) {
+    const research = list('RESEARCH');
+    const ownedSet = new Set((s.research && s.research.nodes) || []);
+    const branchLabels = (data().LABELS || {}).BRANCH || {};
+    const branches = ['ingredient', 'menu', 'business'];
+    const sections = branches.map(branch => {
+      const nodes = research.filter(n => n.branch === branch);
+      const ownedCount = nodes.filter(n => ownedSet.has(n.id)).length;
+      return '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">RESEARCH</p>' +
+          '<h3>' + esc(branchLabels[branch] || branch) + '</h3></div>' +
+          '<span class="setup-badge">' + ownedCount + '/' + nodes.length + ' 已研发</span></header>' +
+        '<div class="setup-research-grid">' + nodes.map(n => renderResearchNode(s, n, ownedSet)).join('') + '</div>' +
+      '</section>';
+    }).join('');
+
+    const equipment = list('EQUIPMENT');
+    const eff = core().equipmentEffects ? core().equipmentEffects(s) : null;
+    const equipmentHTML = '<section class="setup-card">' +
+      '<header class="setup-card-head"><div><p class="eyebrow">EQUIPMENT</p><h3>设备升级</h3></div>' +
+        '<span class="setup-badge">7 条产线</span></header>' +
+      (eff ? '<p class="setup-effects">' + esc(equipmentSummary(eff)) + '</p>' : '') +
+      '<div class="setup-equip-list">' + equipment.map(line => renderEquipmentLine(s, line)).join('') + '</div>' +
+    '</section>';
+
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout"><b>研发与设备</b>：研发节点解锁新原料、新饮品和经营能力；设备升级立即生效。' +
+        '前置节点没完成或现金不足时不能研发。</div>' +
+      sections +
+      equipmentHTML +
+    '</div>';
+  }
+
+  function renderResearchNode(s, node, ownedSet) {
+    const isOwned = ownedSet.has(node.id);
+    const check = core().canBuyResearch ? core().canBuyResearch(s, node.id) : { ok: false, reason: '核心未就绪' };
+    const prereqHTML = renderPrereq(node.prereq, ownedSet);
+    const unlock = unlockText(node.unlocks);
+    let foot;
+    if (isOwned) {
+      foot = '<span class="setup-tag is-ok">已研发</span>';
+    } else if (check.ok) {
+      foot = '<button type="button" class="btn btn-sm btn-primary" data-act="buy-research" data-id="' + esc(node.id) + '">研发</button>' +
+        '<span class="setup-cost">' + coin(num(node.cost, 0)) + '</span>';
+    } else {
+      foot = '<button type="button" class="btn btn-sm" disabled>研发</button>' +
+        '<span class="setup-cost">' + coin(num(node.cost, 0)) + '</span>' +
+        '<span class="setup-reason">' + esc(check.reason || '暂不可研发') + '</span>';
+    }
+    return '<article class="setup-node' + (isOwned ? ' is-owned' : '') + (check.ok ? ' is-buyable' : '') + '">' +
+      '<header class="setup-node-head"><b>' + esc(node.name) + '</b>' +
+        (isOwned ? '<span class="setup-tag is-ok">已研发</span>' : '<span class="setup-cost">' + coin(num(node.cost, 0)) + '</span>') +
+      '</header>' +
+      '<p class="setup-node-line"><span>解锁</span>' + esc(unlock) + '</p>' +
+      '<p class="setup-node-line"><span>前置</span>' + prereqHTML + '</p>' +
+      '<div class="setup-node-foot">' + foot + '</div>' +
+    '</article>';
+  }
+
+  function renderPrereq(prereq, ownedSet) {
+    const ids = prereq || [];
+    if (!ids.length) return '无';
+    return ids.map(id => {
+      const n = researchNodeDef(id);
+      const done = ownedSet.has(id);
+      return '<span class="' + (done ? 'is-ok' : 'is-miss') + '">' + esc(n ? n.name : id) + (done ? '✓' : '✗') + '</span>';
+    }).join('、');
+  }
+
+  function renderEquipmentLine(s, line) {
+    const level = num(s.research && s.research.equipment ? s.research.equipment[line.id] : 0, 0);
+    const check = core().canUpgradeEquipment ? core().canUpgradeEquipment(s, line.id) : { ok: false, reason: '核心未就绪' };
+    const maxed = level >= 3;
+    const next = maxed ? null : (line.levels || [])[level];
+    let actionHTML;
+    if (maxed) {
+      actionHTML = '<span class="setup-tag is-ok">已满级</span>';
+    } else {
+      actionHTML = '<div class="setup-equip-action">' +
+        '<span class="setup-cost">' + coin(num(next && next.cost, 0)) + '</span>' +
+        '<button type="button" class="btn btn-sm' + (check.ok ? ' btn-primary' : '') + '"' +
+          ' data-act="upgrade-equipment" data-id="' + esc(line.id) + '"' + (check.ok ? '' : ' disabled') + '>升级</button>' +
+      '</div>' + (!check.ok ? '<span class="setup-reason">' + esc(check.reason || '暂不可升级') + '</span>' : '');
+    }
+    return '<div class="setup-equip' + (maxed ? ' is-max' : '') + '">' +
+      '<div class="setup-equip-main">' +
+        '<div class="setup-equip-title"><b>' + esc(line.name) + '</b>' +
+          '<span class="setup-pips">' + pipsHtml(level, 3) + '</span>' +
+          '<em>Lv.' + level + '/3</em></div>' +
+        '<span class="setup-equip-next">' +
+          (maxed ? '已满级' : '下一级：' + esc(effectText(next ? next.effects : {})) + ' · ' + coin(num(next && next.cost, 0))) +
+        '</span>' +
+      '</div>' +
+      actionHTML +
+    '</div>';
+  }
+
+  function pipsHtml(n, max) {
+    const total = max || 5;
+    const on = clamp(Math.round(num(n, 0)), 0, total);
+    let out = '';
+    for (let i = 0; i < total; i++) out += '<i class="' + (i < on ? 'is-on' : '') + '"></i>';
+    return out;
+  }
+
+  // ---------------------------------------------------------------
+  // 员工
+  // ---------------------------------------------------------------
+  function renderStaff(s) {
+    const hiring = !!(s.flags && s.flags.staffHiring);
+    const staff = s.staff || { roster: [], candidates: [], max: 6 };
+    const roster = staff.roster || [];
+    const candidates = staff.candidates || [];
+    const maxStaff = num(staff.max, 6);
+    const wageSum = roster.reduce((sum, x) => sum + num(x.wage, 0), 0);
+
+    const permitBanner = hiring ? '' :
+      '<div class="setup-lock-banner">' +
+        '<div><b>还没有招聘许可</b><span>研发「' + esc((researchNodeDef('permit_staff') || {}).name || '招聘许可') +
+          '」后，就能查看候选、招聘店员并排班。</span></div>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="goto-tab" data-tab="research">去研发招聘许可</button>' +
+      '</div>';
+
+    let candidatesHTML = '';
+    if (hiring) {
+      const canRefresh = num(staff.lastRefreshDay, 0) !== num(s.day, 0);
+      const candidateCards = candidates.length
+        ? '<div class="setup-candidates">' + candidates.map((c, index) => renderCandidate(s, c, index)).join('') + '</div>'
+        : '<div class="empty-hint">今天还没有候选。点「刷新候选」看看谁来应聘（每天一次）。</div>';
+      candidatesHTML = '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">APPLICANTS</p><h3>今日候选</h3></div>' +
+          '<div class="setup-head-actions">' +
+            '<span class="setup-note">员工 ' + roster.length + '/' + maxStaff + ' · 日薪合计 ' + fmtMoney(wageSum) + '</span>' +
+            (canRefresh
+              ? '<button type="button" class="btn btn-sm" data-act="refresh-candidates">刷新候选</button>'
+              : '<span class="setup-tag">今日已刷新</span>') +
+          '</div>' +
+        '</header>' +
+        candidateCards +
+      '</section>';
+    }
+
+    const rosterHTML = roster.length
+      ? '<div class="setup-candidates">' + roster.map(st => renderRosterPerson(s, st)).join('') + '</div>'
+      : '<div class="empty-hint">还没有员工。' + (hiring ? '从今日候选里招聘一位吧。' : '先研发招聘许可。') + '</div>';
+
+    const caps = STAFF_CAP_STATIONS.map(station => {
+      const cap = core().stationCapacity ? num(core().stationCapacity(s, station), 1) : 1;
+      const used = roster.filter(x => x.station === station).length;
+      return '<div class="setup-cap">' +
+        '<div class="setup-cap-head"><b>' + esc(stationLabel(station)) + '</b>' +
+          '<span>' + used + '/' + cap + '</span></div>' +
+        '<i class="setup-cap-bar"><b style="width:' + (cap ? Math.min(100, Math.round(used / cap * 100)) : 0) + '%"></b></i>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="setup-stack">' +
+      permitBanner +
+      '<div class="setup-callout"><b>员工</b>：店员会按排班自动备料 / 制作 / 打包 / 配送。' +
+        '所有在册员工每天日结时都会扣除工资（无论当天是否排班）。</div>' +
+      candidatesHTML +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">ROSTER</p><h3>花名册</h3></div>' +
+          '<span class="setup-badge">' + roster.length + '/' + maxStaff + ' · 日薪 ' + fmtMoney(wageSum) + '</span></header>' +
+        rosterHTML +
+      '</section>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">STATIONS</p><h3>工位容量</h3></div>' +
+          '<span class="setup-note">工位满了就排不进去，升级设备可以增加容量。</span></header>' +
+        '<div class="setup-cap-grid">' + caps + '</div>' +
+      '</section>' +
+    '</div>';
+  }
+
+  function renderCandidate(s, c, index) {
+    const fee = num(c.wage, 0) * 2;
+    const maxStaff = num(s.staff && s.staff.max, 6);
+    const roster = (s.staff && s.staff.roster) || [];
+    let reason = '';
+    if (roster.length >= maxStaff) reason = '员工已满';
+    else if (num(s.cash, 0) < fee) reason = '现金不足（签约金 ' + coin(fee) + '）';
+    const disabled = !!reason;
+    return '<article class="setup-person setup-candidate">' +
+      '<span class="setup-person-avatar">' + artAvatar(c.id || c.name, c.color) + '</span>' +
+      '<div class="setup-person-main">' +
+        '<div class="setup-person-name"><b>' + esc(c.name) + '</b>' +
+          '<span class="setup-role">' + esc(c.roleName || roleLabel(c.role)) + '</span></div>' +
+        '<div class="setup-person-stats">' +
+          '<span>速度 ' + esc(num(c.speed, 0)) + '/5 ' + pipsHtml(c.speed, 5) + '</span>' +
+          '<span>准确 ' + esc(num(c.accuracy, 0)) + '/5 ' + pipsHtml(c.accuracy, 5) + '</span>' +
+        '</div>' +
+        '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(c.wage) + '</span>' +
+          '<span>签约金 ' + fmtMoney(fee) + '</span>' +
+          '<span>体力 ' + num(c.stamina, 100) + '</span></div>' +
+      '</div>' +
+      '<div class="setup-person-actions">' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="hire" data-index="' + index + '"' +
+          (disabled ? ' disabled' : '') + '>招聘</button>' +
+        (reason ? '<span class="setup-reason">' + esc(reason) + '</span>' : '') +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderRosterPerson(s, person) {
+    const station = person.station || 'none';
+    const status = person.status || 'idle';
+    const stamina = clamp(Math.round(num(person.stamina, 100)), 0, 100);
+    const isPendingFire = pendingFireId === person.id;
+    const targetStation = roleStation(person.role);
+    const canAssign = targetStation && targetStation !== 'none';
+    const assignmentButton = station === 'none'
+      ? '<button type="button" class="btn btn-sm btn-primary" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
+          ' data-station="' + esc(targetStation) + '"' + (canAssign ? '' : ' disabled') + '>上岗</button>'
+      : '<button type="button" class="btn btn-sm" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
+          ' data-station="none">休息</button>';
+    return '<article class="setup-person is-' + esc(status) + '">' +
+      '<span class="setup-person-avatar">' + artAvatar(person.id || person.name, person.color) + '</span>' +
+      '<div class="setup-person-main">' +
+        '<div class="setup-person-name"><b>' + esc(person.name) + '</b>' +
+          '<span class="setup-role">' + esc(person.roleName || roleLabel(person.role)) + '</span>' +
+          '<span class="setup-status is-' + esc(status) + '">' + esc(STATUS_LABEL[status] || status) + '</span></div>' +
+        '<div class="setup-person-stats">' +
+          '<span>速度 ' + esc(num(person.speed, 0)) + '/5 ' + pipsHtml(person.speed, 5) + '</span>' +
+          '<span>准确 ' + esc(num(person.accuracy, 0)) + '/5 ' + pipsHtml(person.accuracy, 5) + '</span>' +
+        '</div>' +
+        '<div class="setup-stamina"><span>体力</span>' +
+          '<i class="setup-bar"><b style="width:' + stamina + '%"></b></i>' +
+          '<em>' + stamina + '</em></div>' +
+        '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(person.wage) + '</span>' +
+          '<span>工位：' + esc(stationLabel(station)) + '</span></div>' +
+      '</div>' +
+      '<div class="setup-person-actions">' +
+        assignmentButton +
+        '<button type="button" class="btn btn-sm setup-danger" data-act="fire-staff" data-id="' + esc(person.id) + '">' +
+          (isPendingFire ? '确认解雇' : '解雇') + '</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  // ---------------------------------------------------------------
+  // 外卖平台
+  // ---------------------------------------------------------------
+  function renderPlatform(s, f) {
+    const cfg = deliveryCfg();
+    const flags = s.flags || {};
+    const platformOrders = f.platformOrders || { blue: 0, yellow: 0 };
+    const roster = (s.staff && s.staff.roster) || [];
+    const riders = roster.filter(x => x.role === 'rider' && x.station === 'rider');
+    const cards = PLATFORMS.map(p => {
+      const def = s.platforms && s.platforms[p.id] ? s.platforms[p.id] : { enabled: false, rating: 5 };
+      const enabled = !!def.enabled;
+      const unlocked = !!flags[p.flag];
+      const node = researchNodeDef(p.nodeId);
+      const prereqNames = (node && node.prereq ? node.prereq : [])
+        .map(id => (researchNodeDef(id) || {}).name || id);
+      const lockedReason = '需研发「' + esc(node ? node.name : p.name) + '」' +
+        (prereqNames.length ? '（前置：' + esc(prereqNames.join('、')) + '）' : '') +
+        ' <button type="button" class="setup-inline-link" data-act="goto-tab" data-tab="research">去研发</button>';
+      const rating = num(def.rating, 5);
+      const fee = num(cfg[p.feeKey], p.id === 'blue' ? 0.15 : 0.18);
+      const orders = num(platformOrders[p.id], 0);
+      return '<article class="setup-platform' + (enabled ? ' is-on' : '') + (unlocked ? '' : ' is-locked') + '">' +
+        '<header class="setup-platform-head">' +
+          '<span class="setup-platform-badge" style="background:' + esc(p.color) + '">' + esc(p.glyph) + '</span>' +
+          '<div class="setup-platform-title"><b>' + esc(p.name) + '</b>' +
+            '<span>' + (unlocked ? (enabled ? '接单中 · 今日预计 ' + orders + ' 单' : '已解锁 · 未开启') : '未解锁 · 需研发') + '</span></div>' +
+          (unlocked
+            ? '<button type="button" class="btn btn-sm ' + (enabled ? 'btn-ink' : 'btn-primary') + '"' +
+                ' data-act="toggle-platform" data-id="' + p.id + '">' + (enabled ? '关闭接单' : '开启接单') + '</button>'
+            : '<button type="button" class="btn btn-sm" disabled>未解锁</button>') +
+        '</header>' +
+        (unlocked ? '' :
+          '<p class="setup-reason">' + lockedReason + '</p>') +
+        '<div class="setup-platform-stats">' +
+          '<div class="setup-stat"><span>平台评分</span><b>' + stars(rating) + ' ' + rating.toFixed(1) + '</b></div>' +
+          '<div class="setup-stat"><span>平台抽成</span><b>' + pct(fee) + '</b></div>' +
+          '<div class="setup-stat"><span>平台骑手</span><b>' + coin(num(cfg.platformRiderFee, 3)) + '/单</b></div>' +
+          '<div class="setup-stat"><span>预计外卖单</span><b>' + orders + ' 单</b></div>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    const activeMenu = core().activeMenu ? core().activeMenu(s) : [];
+    const priceRows = activeMenu.length
+      ? activeMenu.map(m => {
+        const d = drinkDef(m.drinkId);
+        return '<div class="setup-delivery-row"><b>' + esc(d ? d.name : m.drinkId) + '</b>' +
+          '<span>堂食 ' + coin(m.price) + ' · 外卖 ' + coin(m.deliveryPrice) + '</span></div>';
+      }).join('')
+      : '<div class="empty-hint">还没有在售饮品，先到「菜单定价」上架。</div>';
+
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout"><b>外卖</b>：开启平台后，系统会按平台评分与菜单吸引力生成外卖订单。' +
+        '外卖单由店员打包、骑手配送；超时或做错会扣平台评分，评分会影响之后的订单量。</div>' +
+      '<div class="setup-platforms">' + cards + '</div>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">DELIVERY MENU</p><h3>外卖菜单价</h3></div>' +
+          '<span class="setup-badge">' + activeMenu.length + ' 款在售</span></header>' +
+        '<p class="setup-note">外卖价在「菜单定价」里逐款调整，外卖单按外卖价结算。' +
+          (riders.length
+            ? ' 已排班自聘骑手 ' + riders.length + ' 人，配送更快，不用付平台骑手费。'
+            : ' 目前没有排班自聘骑手，外卖使用平台骑手（' + coin(num(cfg.platformRiderFee, 3)) + '/单）。') +
+        '</p>' +
+        '<div class="setup-delivery-prices">' + priceRows + '</div>' +
+        '<button type="button" class="btn btn-sm" data-act="goto-tab" data-tab="menu">去「菜单定价」调外卖价</button>' +
+      '</section>' +
+    '</div>';
+  }
+
+  // ---------------------------------------------------------------
+  // 动作（事件委托入口）
+  // ---------------------------------------------------------------
+  function runAction(act, ds) {
+    const s = stateNow();
+    if (!s) return;
+    ds = ds || {};
+    switch (act) {
+      case 'dismiss-flash': flash = null; neutral(); return;
+      case 'tab': setTab(ds.tab); return;
+      case 'goto-tab': setTab(ds.tab); return;
+      case 'open-shop': doOpenShop(s); return;
+      case 'prep-batches': doPrepBatches(ds); return;
+      case 'start-prep': doStartPrep(s, ds); return;
+      case 'collect-prep': doCollectPrep(s, ds); return;
+      case 'brand-filter': menuBrand = ds.brand || 'all'; neutral(); return;
+      case 'clear-search': menuQuery = ''; neutral(); return;
+      case 'menu-price': doMenuPrice(s, ds); return;
+      case 'menu-delivery': doMenuDelivery(s, ds); return;
+      case 'menu-toggle': doMenuToggle(s, ds); return;
+      case 'campaign-channel': campaignChannel = ds.channel || 'all'; neutral(); return;
+      case 'pick-campaign': selectedCampaign = selectedCampaign === ds.id ? null : ds.id; neutral(); return;
+      case 'add-campaign': doAddCampaign(s, ds); return;
+      case 'remove-campaign': doRemoveCampaign(s, ds); return;
+      case 'buy-research': doBuyResearch(s, ds); return;
+      case 'upgrade-equipment': doUpgradeEquipment(s, ds); return;
+      case 'refresh-candidates': doRefreshCandidates(s); return;
+      case 'hire': doHire(s, ds); return;
+      case 'assign-staff': doAssignStaff(s, ds); return;
+      case 'fire-staff': doFireStaff(s, ds); return;
+      case 'toggle-platform': doTogglePlatform(s, ds); return;
+      default: return;
+    }
+  }
+
+  function doOpenShop(s) {
+    if (s && Array.isArray(s.prepTasks) && s.prepTasks.length) {
+      failed('还有 ' + s.prepTasks.length + ' 个备料任务在制作，先把它们收取再开门。');
+      return;
+    }
+    const result = core().openShop(s);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '现在还不能开门'); return; }
+    const expected = result.forecast ? num(result.forecast.expectedOrders, 0) : num(safeForecast(s).expectedOrders, 0);
+    succeeded('开门营业！今天预计 ' + expected + ' 单。');
+  }
+
+  function doPrepBatches(ds) {
+    const id = ds.ing;
+    if (!id) return;
+    const current = clamp(Math.round(num(prepBatches[id], 1)), 1, 3);
+    prepBatches[id] = clamp(current + num(ds.dir, 0), 1, 3);
+    neutral();
+  }
+
+  function doStartPrep(s, ds) {
+    const ingId = ds.ing;
+    const station = ds.station;
+    const batches = clamp(Math.round(num(prepBatches[ingId], 1)), 1, 3);
+    const result = core().startPrepTask(s, { station: station, ingredientId: ingId, batches: batches });
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '无法开始备料'); return; }
+    succeeded('开始备料：' + ingLabel(ingId) + ' × ' + batches + ' 批');
+  }
+
+  function doCollectPrep(s, ds) {
+    const taskId = ds.id;
+    const result = core().collectPrepTask(s, taskId);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '还不能起锅'); return; }
+    const batch = result.batch || {};
+    const quality = batch.quality != null ? batch.quality : result.quality;
+    succeeded('起锅：' + ingLabel(batch.ingredientId) + ' × ' + num(batch.servings, 0) + ' 份 · 品质 ' + num(quality, 0));
+  }
+
+  function doMenuPrice(s, ds) {
+    const id = ds.id;
+    const entry = menuEntryOf(s, id);
+    if (!entry) { failed('菜单中没有这款饮品'); return; }
+    const result = core().setPrice(s, id, { price: num(entry.price, 20) + num(ds.dir, 1) });
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '改价失败'); return; }
+    const price = result.entry ? result.entry.price : entry.price;
+    succeeded(drinkLabel(id) + ' 售价 → ' + coin(price));
+  }
+
+  function doMenuDelivery(s, ds) {
+    const id = ds.id;
+    const entry = menuEntryOf(s, id);
+    if (!entry) { failed('菜单中没有这款饮品'); return; }
+    const result = core().setPrice(s, id, { deliveryPrice: num(entry.deliveryPrice, num(entry.price, 20) + 2) + num(ds.dir, 1) });
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '改价失败'); return; }
+    const price = result.entry ? result.entry.deliveryPrice : entry.deliveryPrice;
+    succeeded(drinkLabel(id) + ' 外卖价 → ' + coin(price));
+  }
+
+  function doMenuToggle(s, ds) {
+    const id = ds.id;
+    const entry = menuEntryOf(s, id);
+    if (!entry) { failed('菜单中没有这款饮品'); return; }
+    const next = !entry.active;
+    const result = core().toggleMenuDrink(s, id, next);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '上架状态切换失败'); return; }
+    succeeded(drinkLabel(id) + (next ? ' 已上架' : ' 已停售'));
+  }
+
+  function doAddCampaign(s, ds) {
+    const template = byId(list('CAMPAIGNS'), ds.id);
+    if (!template) { failed('活动模板不存在'); return; }
+    const result = core().addCampaign(s, { templateId: template.id });
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '签约失败'); return; }
+    selectedCampaign = null;
+    succeeded('已签约活动：' + (result.campaign ? result.campaign.label : template.name) +
+      '（' + coin(num(result.campaign ? result.campaign.cost : template.cost, 0)) + '）');
+  }
+
+  function doRemoveCampaign(s, ds) {
+    const campaign = (s.campaigns || []).find(c => c.id === ds.id);
+    const result = core().removeCampaign(s, ds.id);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '结束活动失败'); return; }
+    succeeded('已提前结束：' + (campaign ? campaign.label : '活动'));
+  }
+
+  function doBuyResearch(s, ds) {
+    const result = core().buyResearch(s, ds.id);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '研发失败'); return; }
+    const node = result.node || researchNodeDef(ds.id);
+    const unlocked = node ? unlockText(node.unlocks) : '—';
+    succeeded('研发完成：' + (node ? node.name : ds.id) + (unlocked !== '—' ? '（解锁 ' + unlocked + '）' : ''));
+  }
+
+  function doUpgradeEquipment(s, ds) {
+    const result = core().upgradeEquipment(s, ds.id);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '升级失败'); return; }
+    const line = equipmentLineDef(ds.id);
+    const level = num(s.research && s.research.equipment ? s.research.equipment[ds.id] : 0, 0);
+    succeeded('设备升级：' + (line ? line.name : ds.id) + ' → Lv.' + level);
+  }
+
+  function doRefreshCandidates(s) {
+    const before = (s.staff && s.staff.candidates ? s.staff.candidates.length : 0);
+    const already = before > 0 && num(s.staff.lastRefreshDay, 0) === num(s.day, 0);
+    let result = null;
+    if (core().refreshCandidates) result = core().refreshCandidates(s);
+    const after = result && result.length ? result.length : before;
+    if (!after) { failed('今天没有新的候选，明天再来看看'); return; }
+    succeeded(already ? '今天的候选已经刷新过了，明天会有新的人来。' : '已刷新候选：' + after + ' 位');
+  }
+
+  function doHire(s, ds) {
+    const index = Math.round(num(ds.index, -1));
+    const candidate = (s.staff && s.staff.candidates ? s.staff.candidates[index] : null);
+    if (!candidate) { failed('候选不存在'); return; }
+    const result = core().hireStaff(s, index);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '招聘失败'); return; }
+    succeeded('已录用：' + candidate.name + '（' + (candidate.roleName || roleLabel(candidate.role)) + '）');
+  }
+
+  function doAssignStaff(s, ds) {
+    const person = (s.staff && s.staff.roster ? s.staff.roster : []).find(x => x.id === ds.id);
+    if (!person) { failed('员工不存在'); return; }
+    const station = ds.station || 'none';
+    const result = core().assignStaff(s, ds.id, station);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '排班失败'); return; }
+    succeeded(person.name + (station === 'none' ? ' 已下排班' : ' 已排到' + stationLabel(station)));
+  }
+
+  function doFireStaff(s, ds) {
+    const person = (s.staff && s.staff.roster ? s.staff.roster : []).find(x => x.id === ds.id);
+    if (!person) { failed('员工不存在'); return; }
+    if (pendingFireId !== ds.id) {
+      pendingFireId = ds.id;
+      clearTimeout(pendingFireTimer);
+      pendingFireTimer = setTimeout(() => {
+        pendingFireId = null;
+        if (activeTab === 'staff') neutral();
+      }, 4000);
+      neutral();
+      return;
+    }
+    const result = core().fireStaff(s, ds.id);
+    pendingFireId = null;
+    clearTimeout(pendingFireTimer);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '解雇失败'); return; }
+    succeeded('已解雇：' + person.name);
+  }
+
+  function doTogglePlatform(s, ds) {
+    const platform = s.platforms && s.platforms[ds.id];
+    if (!platform) { failed('平台不存在'); return; }
+    const next = !platform.enabled;
+    const result = core().setPlatform(s, ds.id, next);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '无法切换平台'); return; }
+    const def = PLATFORMS.find(p => p.id === ds.id);
+    succeeded((def ? def.name : '外卖平台') + (next ? ' 已开启接单' : ' 已关闭接单'));
+  }
+
+  // ---------------------------------------------------------------
+  // 事件绑定（只绑定一次）
+  // ---------------------------------------------------------------
+  function onClick(e) {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const el = target.closest('[data-act]');
+    if (!el || !el.getAttribute) return;
+    if (el.disabled) return;
+    const act = el.getAttribute('data-act');
+    if (!act) return;
+    e.preventDefault();
+    runAction(act, el.dataset || {});
+  }
+
+  function onInput(e) {
+    const target = e.target;
+    if (!target || !target.getAttribute) return;
+    if (target.getAttribute('data-fkey') === 'menu-search') {
+      menuQuery = target.value;
+      if (!composingSearch) neutral();
+    }
+  }
+
+  function onCompositionStart(e) {
+    const target = e.target;
+    if (target && target.getAttribute && target.getAttribute('data-fkey') === 'menu-search') composingSearch = true;
+  }
+
+  function onCompositionEnd(e) {
+    const target = e.target;
+    if (target && target.getAttribute && target.getAttribute('data-fkey') === 'menu-search') {
+      composingSearch = false;
+      menuQuery = target.value;
+      neutral();
+    }
+  }
+
+  function onKeyDown(e) {
+    if (e.key !== 'Escape') return;
+    if (activeTab === 'menu' && menuQuery) {
+      menuQuery = '';
+      neutral();
+    }
+  }
+
+  function onPointerDown() {
+    pointerHeld = true;
+    pointerDownAt = Date.now();
+  }
+  function onPointerUp() { pointerHeld = false; }
+
+  function bindPointerGuard() {
+    if (pointerBound) return;
+    pointerBound = true;
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('pointerup', onPointerUp, true);
+      window.addEventListener('pointercancel', onPointerUp, true);
+      window.addEventListener('blur', onPointerUp, false);
+    }
+  }
+
+  function init(root) {
+    if (!root) return;
+    rootEl = root;
+    if (root._setupBound) return;
+    root._setupBound = true;
+    if (root.addEventListener) {
+      root.addEventListener('click', onClick);
+      root.addEventListener('input', onInput);
+      root.addEventListener('keydown', onKeyDown);
+      root.addEventListener('compositionstart', onCompositionStart);
+      root.addEventListener('compositionend', onCompositionEnd);
+      root.addEventListener('pointerdown', onPointerDown, true);
+    }
+    bindPointerGuard();
+  }
+
+  // ---------------------------------------------------------------
+  // 导出
+  // ---------------------------------------------------------------
+  const w = win();
+  if (!w) return;
+  w.MT = w.MT || {};
+  w.MT.UI = w.MT.UI || {};
+  w.MT.UI.Setup = {
+    init: init,
+    render: render,
+    _debug: {
+      setTab: setTab,
+      getTab: function () { return activeTab; },
+      getFlash: function () { return flash; },
+      getMenuFilter: function () { return { query: menuQuery, brand: menuBrand }; },
+      runAction: runAction,
+      buildHTML: buildHTML
+    }
+  };
+})();

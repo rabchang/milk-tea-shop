@@ -1,0 +1,64 @@
+/* =========================================================
+   半糖日常 2.0 · shell / chrome
+   Base tokens, title, HUD, shop stage and work card come from
+   the one-day prototype styles.css. This file only adds the
+   full-game shell and integration hooks.
+   ========================================================= */
+
+.hud-time { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+.hud-phase {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px;
+  border: 1.5px solid var(--ink); border-radius: 999px; background: #fbf0de;
+  font-size: 9px; font-weight: 900; letter-spacing: .08em; white-space: nowrap;
+}
+#btn-continue:not([hidden]) { background: #edf9f2; }
+
+.screen-root {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%;
+}
+.screen-root[hidden] { display: none !important; }
+#setup-root, #service-root, #closing-root { min-height: 100%; }
+
+#settle-root { width: 100%; max-width: 1180px; margin: 0 auto; }
+
+/* The prototype world is a two-column stage + work card. Keep it but make
+   the work card behave as a full-height app panel for all three phases. */
+.world-grid { grid-template-columns: minmax(0, .88fr) minmax(560px, 1.12fr); }
+.work-card { height: var(--world-h); }
+.work-body { padding: 12px 16px 16px; }
+
+/* Modal and pause overlays need to sit above the new full-game UI. */
+#help-mask { z-index: 170; }
+#pause-screen { z-index: 165; }
+
+/* App-level generic modal mount (UI modules may append cards here). */
+#modal-root { position: fixed; inset: 0; z-index: 180; pointer-events: none; }
+#modal-root:empty { display: none; }
+#modal-root .modal-mask { pointer-events: auto; }
+
+/* Empty-state helper used by setup/service modules. */
+.empty-hint {
+  border: 1.5px dashed #d8c1a7; border-radius: 12px; padding: 18px 14px;
+  text-align: center; color: var(--ink-3); font-size: 10px; line-height: 1.65;
+  background: #fffaf1; font-weight: 600;
+}
+.mini-label { font-size: 8.5px; font-weight: 900; letter-spacing: .12em; color: var(--ink-3); }
+.ui-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ui-spread { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ui-scroll-x { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+
+@media (max-width: 1080px) {
+  .world-grid { grid-template-columns: 1fr; height: auto; }
+  .work-card { height: auto; min-height: 0; }
+  .work-body { overflow: visible; }
+  #setup-root, #service-root, #closing-root { min-height: 0; }
+  .world-grid { gap: 12px; }
+  .stage-card { height: 330px; }
+}
+@media (max-width: 760px) {
+  .hud-phase { display: none; }
+  .hud-time { font-size: 14px; }
+  .stage-card { height: 270px; }
+  .work-body { padding: 10px 11px 12px; }
+}

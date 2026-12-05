@@ -1,0 +1,597 @@
+/* 半糖日常 2.0 · 数据目录
+ * 权威来源：game/docs/DATA_SPEC.md（字段与名单），状态/API 约定：game/docs/CONTRACT.md。
+ * UMD：浏览器挂 window.MT.Data；Node 支持 module.exports。
+ *
+ * 约定：
+ * - 备料工位 = ingredient.category（tea / fruit / topping / foam），pantry=true 的原料免备料。
+ * - EQUIPMENT 的 effects 是“每级增量”，等级 0 = 未购买，最高 3；equipmentEffects 对各级求和。
+ * - 初始原料 = starter 原料 + 初始 4 款饮品配方所需的全部原料。
+ */
+(function (root, factory) {
+  'use strict';
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.MT = root.MT || {};
+    root.MT.Data = factory();
+  }
+}(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // INGREDIENTS（41）：id, name, category, cost, prepMin, yield, shelfMin,
+  // unlock, pantry, glyph, color, tags[]
+  // ---------------------------------------------------------------------------
+  const INGREDIENTS = [
+    // 茶底 7
+    { id: 'jasmine', name: '茉莉雪芽', category: 'tea', cost: 1.2, prepMin: 20, yield: 6, shelfMin: 240, unlock: 'starter', pantry: false, glyph: '茉', color: '#cfe0a3', tags: ['tea', 'floral', 'light'] },
+    { id: 'four', name: '四季春', category: 'tea', cost: 1.1, prepMin: 18, yield: 6, shelfMin: 240, unlock: 'starter', pantry: false, glyph: '四', color: '#a8c98c', tags: ['tea', 'floral', 'light'] },
+    { id: 'dahongpao', name: '大红袍', category: 'tea', cost: 1.5, prepMin: 25, yield: 6, shelfMin: 240, unlock: 'starter', pantry: false, glyph: '袍', color: '#b5744b', tags: ['tea', 'roasted', 'rich'] },
+    { id: 'duck', name: '鸭屎香', category: 'tea', cost: 1.6, prepMin: 22, yield: 6, shelfMin: 240, unlock: 'tea_adv', pantry: false, glyph: '鸭', color: '#d9b86c', tags: ['tea', 'floral', 'aroma'] },
+    { id: 'ceylon', name: '锡兰红茶', category: 'tea', cost: 1.2, prepMin: 20, yield: 6, shelfMin: 240, unlock: 'tea_adv', pantry: false, glyph: '锡', color: '#c98a5b', tags: ['tea', 'roasted', 'classic'] },
+    { id: 'tieguanyin', name: '铁观音', category: 'tea', cost: 1.5, prepMin: 20, yield: 6, shelfMin: 240, unlock: 'tea_special', pantry: false, glyph: '铁', color: '#b9cf8f', tags: ['tea', 'floral', 'aroma'] },
+    { id: 'matcha', name: '宇治抹茶', category: 'tea', cost: 2.0, prepMin: 12, yield: 5, shelfMin: 120, unlock: 'tea_special', pantry: false, glyph: '抹', color: '#8fbf6a', tags: ['tea', 'matcha', 'rich'] },
+    // 奶基 4
+    { id: 'fresh', name: '鲜奶', category: 'milk', cost: 1.2, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'starter', pantry: true, glyph: '鲜', color: '#f4e4ce', tags: ['dairy', 'classic'] },
+    { id: 'thick', name: '厚乳', category: 'milk', cost: 2.0, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'milk_dairy', pantry: true, glyph: '厚', color: '#f7e9d4', tags: ['dairy', 'rich'] },
+    { id: 'coconut', name: '生椰乳', category: 'milk', cost: 1.8, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'milk_dairy', pantry: true, glyph: '椰', color: '#f6f2e6', tags: ['plant', 'coconut', 'light'] },
+    { id: 'oat', name: '燕麦奶', category: 'milk', cost: 2.2, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'milk_plant', pantry: true, glyph: '燕', color: '#e8dcc2', tags: ['plant', 'light'] },
+    // 奶盖 3
+    { id: 'cheese', name: '芝士奶盖', category: 'foam', cost: 1.8, prepMin: 8, yield: 5, shelfMin: 180, unlock: 'starter', pantry: false, glyph: '芝', color: '#fdf2d2', tags: ['dairy', 'sweet', 'foam'] },
+    { id: 'milkfoam', name: '奶霜', category: 'foam', cost: 1.4, prepMin: 6, yield: 6, shelfMin: 120, unlock: 'foam_tech', pantry: false, glyph: '霜', color: '#fff6e3', tags: ['dairy', 'light', 'foam'] },
+    { id: 'cream', name: '奶油雪顶', category: 'foam', cost: 2.2, prepMin: 8, yield: 4, shelfMin: 120, unlock: 'foam_tech', pantry: false, glyph: '雪', color: '#fffaf0', tags: ['dairy', 'sweet', 'foam'] },
+    // 糖浆 7（pantry）
+    { id: 'brownsugar', name: '黑糖', category: 'syrup', cost: 0.6, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '糖', color: '#7a4a2a', tags: ['sweet', 'warm', 'brownsugar'] },
+    { id: 'osmanthus', name: '桂花', category: 'syrup', cost: 0.8, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '桂', color: '#e9c15c', tags: ['sweet', 'floral', 'osmanthus'] },
+    { id: 'caramel', name: '焦糖', category: 'syrup', cost: 0.7, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '焦', color: '#b5763a', tags: ['sweet', 'warm', 'caramel'] },
+    { id: 'peach', name: '白桃', category: 'syrup', cost: 0.8, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '桃', color: '#f2a0a0', tags: ['sweet', 'fruit', 'peach'] },
+    { id: 'vanilla', name: '香草', category: 'syrup', cost: 0.7, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '香', color: '#f0e3c0', tags: ['sweet', 'aroma', 'vanilla'] },
+    { id: 'cocoa', name: '可可', category: 'syrup', cost: 0.9, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '可', color: '#6b4630', tags: ['sweet', 'rich', 'cocoa'] },
+    { id: 'fermented', name: '酒酿', category: 'syrup', cost: 0.9, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'syrup_flavor', pantry: true, glyph: '酿', color: '#efe0c8', tags: ['sweet', 'warm', 'fermented'] },
+    // 小料 12
+    { id: 'blackpearl', name: '黑糖珍珠', category: 'topping', cost: 1.2, prepMin: 25, yield: 6, shelfMin: 240, unlock: 'starter', pantry: false, glyph: '珠', color: '#4a2f22', tags: ['topping', 'chewy', 'brownsugar'] },
+    { id: 'boba', name: '波霸', category: 'topping', cost: 1.3, prepMin: 30, yield: 6, shelfMin: 240, unlock: 'topping_craft', pantry: false, glyph: '波', color: '#5a3a2a', tags: ['topping', 'chewy', 'brownsugar'] },
+    { id: 'coconutjelly', name: '椰果', category: 'topping', cost: 0.7, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '冻', color: '#f2efe3', tags: ['topping', 'jelly', 'coconut'] },
+    { id: 'grassjelly', name: '仙草', category: 'topping', cost: 0.7, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '仙', color: '#3f3a35', tags: ['topping', 'jelly', 'classic'] },
+    { id: 'taro', name: '芋泥', category: 'topping', cost: 1.8, prepMin: 20, yield: 5, shelfMin: 180, unlock: 'topping_craft', pantry: false, glyph: '芋', color: '#b9a2d9', tags: ['topping', 'chewy', 'taro'] },
+    { id: 'mochi', name: '麻薯', category: 'topping', cost: 1.6, prepMin: 15, yield: 5, shelfMin: 180, unlock: 'topping_craft', pantry: false, glyph: '薯', color: '#f6e8d8', tags: ['topping', 'chewy', 'soft'] },
+    { id: 'pudding', name: '布丁', category: 'topping', cost: 0.9, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '布', color: '#f2c94c', tags: ['topping', 'soft', 'sweet'] },
+    { id: 'redbean', name: '红豆', category: 'topping', cost: 0.8, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '豆', color: '#8e3b3b', tags: ['topping', 'bean', 'sweet'] },
+    { id: 'barley', name: '青稞', category: 'topping', cost: 1.2, prepMin: 20, yield: 5, shelfMin: 180, unlock: 'topping_craft', pantry: false, glyph: '稞', color: '#c9b98a', tags: ['topping', 'chewy', 'grain'] },
+    { id: 'agar', name: '寒天', category: 'topping', cost: 0.8, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '寒', color: '#e8f2ee', tags: ['topping', 'jelly', 'light'] },
+    { id: 'popping', name: '爆爆珠', category: 'topping', cost: 1.0, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_craft', pantry: true, glyph: '爆', color: '#f28b4b', tags: ['topping', 'popping', 'fruit'] },
+    { id: 'icecream', name: '冰淇淋', category: 'topping', cost: 1.2, prepMin: 0, yield: 1, shelfMin: 0, unlock: 'topping_classic', pantry: true, glyph: '冰', color: '#fff4e0', tags: ['topping', 'cream', 'sweet'] },
+    // 水果 8
+    { id: 'grape', name: '葡萄', category: 'fruit', cost: 1.5, prepMin: 8, yield: 5, shelfMin: 480, unlock: 'starter', pantry: false, glyph: '葡', color: '#9a7fd1', tags: ['fruit', 'grape', 'juicy'] },
+    { id: 'strawberry', name: '草莓', category: 'fruit', cost: 1.5, prepMin: 8, yield: 5, shelfMin: 480, unlock: 'starter', pantry: false, glyph: '莓', color: '#ef7d9a', tags: ['fruit', 'strawberry', 'juicy'] },
+    { id: 'mango', name: '芒果', category: 'fruit', cost: 1.4, prepMin: 10, yield: 5, shelfMin: 480, unlock: 'fruit_tropical', pantry: false, glyph: '芒', color: '#f2b441', tags: ['fruit', 'mango', 'juicy'] },
+    { id: 'orange', name: '橙子', category: 'fruit', cost: 1.0, prepMin: 8, yield: 5, shelfMin: 480, unlock: 'fruit_tropical', pantry: false, glyph: '橙', color: '#f08a3c', tags: ['fruit', 'citrus', 'juicy'] },
+    { id: 'grapefruit', name: '西柚', category: 'fruit', cost: 1.2, prepMin: 10, yield: 5, shelfMin: 480, unlock: 'fruit_tropical', pantry: false, glyph: '柚', color: '#f07a6a', tags: ['fruit', 'citrus', 'fresh'] },
+    { id: 'lemon', name: '柠檬', category: 'fruit', cost: 0.8, prepMin: 6, yield: 6, shelfMin: 480, unlock: 'fruit_tropical', pantry: false, glyph: '柠', color: '#f4d35e', tags: ['fruit', 'citrus', 'fresh'] },
+    { id: 'greengrape', name: '青提', category: 'fruit', cost: 1.6, prepMin: 8, yield: 5, shelfMin: 480, unlock: 'fruit_premium', pantry: false, glyph: '青', color: '#a8d16a', tags: ['fruit', 'grape', 'fresh'] },
+    { id: 'peachfruit', name: '桃子', category: 'fruit', cost: 1.3, prepMin: 8, yield: 5, shelfMin: 480, unlock: 'fruit_premium', pantry: false, glyph: '桃', color: '#f4a98a', tags: ['fruit', 'peach', 'juicy'] }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // TAGS：饮品标签字典，供 DRINKS.tags / WEATHERS.tagBias / UI 使用
+  // ---------------------------------------------------------------------------
+  const TAGS = {
+    classic: { id: 'classic', name: '经典', color: '#8b7355' },
+    trendy: { id: 'trendy', name: '网红', color: '#d96f8a' },
+    fruit: { id: 'fruit', name: '果茶', color: '#e8914a' },
+    milk: { id: 'milk', name: '奶茶', color: '#e8c88f' },
+    pure_tea: { id: 'pure_tea', name: '纯茶', color: '#9cb56a' },
+    cheese: { id: 'cheese', name: '芝士奶盖', color: '#e5c66b' },
+    boba: { id: 'boba', name: '珍珠波霸', color: '#6b4a33' },
+    taro: { id: 'taro', name: '芋泥', color: '#a48ac9' },
+    coconut: { id: 'coconut', name: '椰子', color: '#9fc9a0' },
+    matcha: { id: 'matcha', name: '抹茶', color: '#7fae6f' },
+    cocoa: { id: 'cocoa', name: '可可', color: '#8a5a3c' },
+    osmanthus: { id: 'osmanthus', name: '桂花', color: '#e2b84f' },
+    citrus: { id: 'citrus', name: '柑橘', color: '#efb84e' },
+    warm: { id: 'warm', name: '暖饮', color: '#c98a5b' },
+    iced: { id: 'iced', name: '冰饮', color: '#7fb0d9' },
+    rich: { id: 'rich', name: '浓郁', color: '#b5744b' },
+    light: { id: 'light', name: '清爽', color: '#a8c98c' }
+  };
+
+  function tagName(id) {
+    return (TAGS[id] && TAGS[id].name) || String(id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // DRINKS（30）：id, name, brand, price, recipe{tea,milk,foam,fruit,toppings,syrup},
+  // unlock, tags[], palette{base,liquid,accent}
+  // recipe.syrup 支持 string | string[] | null；toppings 0–2 个。
+  // ---------------------------------------------------------------------------
+  const DRINKS = [
+    {
+      id: 'grape', name: '多肉葡萄', brand: '喜茶', price: 22,
+      recipe: { tea: 'four', milk: null, foam: 'cheese', fruit: 'grape', toppings: [], syrup: null },
+      unlock: 'starter', tags: ['fruit', 'cheese', 'trendy', 'iced'],
+      palette: { base: '#f3e8ff', liquid: '#9a7fd1', accent: '#6b4fa8' }
+    },
+    {
+      id: 'strawberry', name: '霸气芝士草莓', brand: '奈雪', price: 24,
+      recipe: { tea: 'jasmine', milk: null, foam: 'cheese', fruit: 'strawberry', toppings: [], syrup: null },
+      unlock: 'starter', tags: ['fruit', 'cheese', 'classic', 'iced'],
+      palette: { base: '#ffe9ef', liquid: '#ef7d9a', accent: '#d94f75' }
+    },
+    {
+      id: 'boba', name: '波霸奶茶', brand: '1点点', price: 19,
+      recipe: { tea: 'dahongpao', milk: 'fresh', foam: null, fruit: null, toppings: ['blackpearl'], syrup: null },
+      unlock: 'starter', tags: ['milk', 'boba', 'classic'],
+      palette: { base: '#f5e9d9', liquid: '#c98a5b', accent: '#4a2f22' }
+    },
+    {
+      id: 'boya', name: '伯牙绝弦', brand: '霸王茶姬', price: 18,
+      recipe: { tea: 'jasmine', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: null },
+      unlock: 'starter', tags: ['pure_tea', 'milk', 'classic'],
+      palette: { base: '#f0f5e3', liquid: '#e9e3c8', accent: '#cfe0a3' }
+    },
+    {
+      id: 'mango', name: '芝芝芒芒', brand: '喜茶', price: 24,
+      recipe: { tea: 'four', milk: null, foam: 'cheese', fruit: 'mango', toppings: [], syrup: null },
+      unlock: 'pack_heytea1', tags: ['fruit', 'cheese', 'trendy', 'iced'],
+      palette: { base: '#fff3d9', liquid: '#f2c14e', accent: '#e08a2e' }
+    },
+    {
+      id: 'greengrape', name: '多肉青提', brand: '喜茶', price: 26,
+      recipe: { tea: 'jasmine', milk: null, foam: 'cheese', fruit: 'greengrape', toppings: [], syrup: null },
+      unlock: 'pack_heytea1', tags: ['fruit', 'cheese', 'trendy', 'iced'],
+      palette: { base: '#eef8dd', liquid: '#a8d16a', accent: '#6f9b3f' }
+    },
+    {
+      id: 'grapefruit', name: '满杯红柚', brand: '喜茶', price: 22,
+      recipe: { tea: 'duck', milk: null, foam: null, fruit: 'grapefruit', toppings: [], syrup: null },
+      unlock: 'pack_heytea1', tags: ['fruit', 'citrus', 'iced', 'light'],
+      palette: { base: '#ffe9e3', liquid: '#f07a6a', accent: '#d9543f' }
+    },
+    {
+      id: 'brownsugar_boba', name: '烤黑糖波波牛乳', brand: '喜茶', price: 24,
+      recipe: { tea: 'dahongpao', milk: 'thick', foam: null, fruit: null, toppings: ['boba'], syrup: 'brownsugar' },
+      unlock: 'pack_heytea2', tags: ['milk', 'boba', 'warm', 'rich'],
+      palette: { base: '#f3e5d8', liquid: '#a9764c', accent: '#5a3a2a' }
+    },
+    {
+      id: 'taro_boba', name: '芋泥波波牛乳', brand: '喜茶', price: 26,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['taro', 'boba'], syrup: 'brownsugar' },
+      unlock: 'pack_heytea2', tags: ['milk', 'taro', 'boba', 'rich'],
+      palette: { base: '#f1eaf8', liquid: '#b9a2d9', accent: '#5a3a2a' }
+    },
+    {
+      id: 'orange', name: '霸气橙子', brand: '奈雪', price: 22,
+      recipe: { tea: 'four', milk: null, foam: null, fruit: 'orange', toppings: [], syrup: null },
+      unlock: 'pack_nayuki1', tags: ['fruit', 'citrus', 'iced', 'light'],
+      palette: { base: '#fff0d9', liquid: '#f08a3c', accent: '#cf6a1f' }
+    },
+    {
+      id: 'grape_cheese', name: '霸气葡萄', brand: '奈雪', price: 25,
+      recipe: { tea: 'duck', milk: null, foam: 'cheese', fruit: 'grape', toppings: [], syrup: null },
+      unlock: 'pack_nayuki1', tags: ['fruit', 'cheese', 'trendy', 'iced'],
+      palette: { base: '#f2e9fb', liquid: '#8f6fc9', accent: '#fdf2d2' }
+    },
+    {
+      id: 'duck_treasure', name: '鸭屎香宝藏茶', brand: '奈雪', price: 23,
+      recipe: { tea: 'duck', milk: null, foam: 'milkfoam', fruit: null, toppings: ['blackpearl'], syrup: null },
+      unlock: 'pack_nayuki1', tags: ['pure_tea', 'boba', 'classic'],
+      palette: { base: '#f7efdc', liquid: '#d9b86c', accent: '#4a2f22' }
+    },
+    {
+      id: 'osmanthus_milk', name: '桂花乌龙奶茶', brand: '奈雪', price: 22,
+      recipe: { tea: 'duck', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: 'osmanthus' },
+      unlock: 'pack_nayuki2', tags: ['milk', 'osmanthus', 'warm', 'classic'],
+      palette: { base: '#fff4dc', liquid: '#e7cf9a', accent: '#e9c15c' }
+    },
+    {
+      id: 'cocoa_treasure', name: '可可宝藏茶', brand: '奈雪', price: 26,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['pudding', 'redbean'], syrup: 'cocoa' },
+      unlock: 'pack_nayuki2', tags: ['milk', 'cocoa', 'warm', 'rich'],
+      palette: { base: '#f0e4d8', liquid: '#8a5a3c', accent: '#6b4630' }
+    },
+    {
+      id: 'four_marquise', name: '四季春玛奇朵', brand: '1点点', price: 18,
+      recipe: { tea: 'four', milk: null, foam: 'milkfoam', fruit: null, toppings: [], syrup: null },
+      unlock: 'pack_yidiandian', tags: ['pure_tea', 'cheese', 'classic'],
+      palette: { base: '#eef5e0', liquid: '#cfd9a8', accent: '#fdf2d2' }
+    },
+    {
+      id: 'icecream_blacktea', name: '冰淇淋红茶', brand: '1点点', price: 20,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['icecream'], syrup: null },
+      unlock: 'pack_yidiandian', tags: ['pure_tea', 'iced', 'classic'],
+      palette: { base: '#f6ecdf', liquid: '#c98a5b', accent: '#fff4e0' }
+    },
+    {
+      id: 'ovaltine', name: '阿华田', brand: '1点点', price: 22,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['pudding'], syrup: 'cocoa' },
+      unlock: 'pack_yidiandian', tags: ['milk', 'cocoa', 'warm', 'rich'],
+      palette: { base: '#f3e4d6', liquid: '#a9774f', accent: '#6b4630' }
+    },
+    {
+      id: 'caramel_milk', name: '焦糖奶茶', brand: '1点点', price: 20,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['blackpearl'], syrup: 'caramel' },
+      unlock: 'pack_yidiandian', tags: ['milk', 'boba', 'warm', 'rich'],
+      palette: { base: '#f7e9d4', liquid: '#c9925a', accent: '#4a2f22' }
+    },
+    {
+      id: 'lemon_tea', name: '柠檬蜜茶', brand: '1点点', price: 17,
+      recipe: { tea: 'four', milk: null, foam: null, fruit: 'lemon', toppings: [], syrup: 'peach' },
+      unlock: 'pack_yidiandian', tags: ['fruit', 'citrus', 'iced', 'light'],
+      palette: { base: '#fdf7d9', liquid: '#f4d35e', accent: '#a8c93c' }
+    },
+    {
+      id: 'osmanthus_oolong', name: '桂馥兰香', brand: '霸王茶姬', price: 21,
+      recipe: { tea: 'duck', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: 'osmanthus' },
+      unlock: 'pack_chagee', tags: ['pure_tea', 'osmanthus', 'warm', 'classic'],
+      palette: { base: '#f7f1dc', liquid: '#dcc27a', accent: '#e9c15c' }
+    },
+    {
+      id: 'peach_oolong', name: '花田乌龙', brand: '霸王茶姬', price: 22,
+      recipe: { tea: 'duck', milk: 'fresh', foam: null, fruit: 'peachfruit', toppings: [], syrup: null },
+      unlock: 'pack_chagee', tags: ['fruit', 'pure_tea', 'iced', 'trendy'],
+      palette: { base: '#fff0e6', liquid: '#f4a98a', accent: '#e07a55' }
+    },
+    {
+      id: 'white_fog', name: '白雾红尘', brand: '霸王茶姬', price: 19,
+      recipe: { tea: 'dahongpao', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: null },
+      unlock: 'pack_chagee', tags: ['pure_tea', 'milk', 'classic'],
+      palette: { base: '#f2eee4', liquid: '#d8c6a8', accent: '#b5744b' }
+    },
+    {
+      id: 'green_guanyin', name: '青沫观音', brand: '霸王茶姬', price: 22,
+      recipe: { tea: 'tieguanyin', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: null },
+      unlock: 'pack_chagee', tags: ['pure_tea', 'milk', 'classic'],
+      palette: { base: '#f1f6e4', liquid: '#d5dfb2', accent: '#b9cf8f' }
+    },
+    {
+      id: 'magnolia', name: '万里木兰', brand: '霸王茶姬', price: 21,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: 'vanilla' },
+      unlock: 'pack_chagee', tags: ['pure_tea', 'milk', 'classic'],
+      palette: { base: '#f5f0e0', liquid: '#dcc9a0', accent: '#f0e3c0' }
+    },
+    {
+      id: 'matcha_snow', name: '抹茶雪顶', brand: '本店特调', price: 26,
+      recipe: { tea: 'matcha', milk: null, foam: 'cream', fruit: null, toppings: ['redbean'], syrup: null },
+      unlock: 'pack_original', tags: ['matcha', 'rich', 'trendy'],
+      palette: { base: '#eef5e2', liquid: '#8fbf6a', accent: '#fffaf0' }
+    },
+    {
+      id: 'coconut_taro', name: '生椰芋泥', brand: '本店特调', price: 24,
+      recipe: { tea: 'jasmine', milk: 'coconut', foam: null, fruit: null, toppings: ['taro'], syrup: null },
+      unlock: 'pack_original', tags: ['milk', 'coconut', 'taro', 'rich'],
+      palette: { base: '#f3f0f7', liquid: '#ddd3ea', accent: '#b9a2d9' }
+    },
+    {
+      id: 'oat_oolong', name: '燕麦乌龙', brand: '本店特调', price: 22,
+      recipe: { tea: 'duck', milk: 'oat', foam: null, fruit: null, toppings: [], syrup: null },
+      unlock: 'pack_original', tags: ['milk', 'pure_tea', 'light'],
+      palette: { base: '#f6efe0', liquid: '#d9c9a6', accent: '#b9a06a' }
+    },
+    {
+      id: 'jelly_milk', name: '椰果仙草奶茶', brand: '本店特调', price: 20,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['coconutjelly', 'grassjelly'], syrup: null },
+      unlock: 'pack_original', tags: ['milk', 'classic', 'light'],
+      palette: { base: '#f6f1e3', liquid: '#d9c6a8', accent: '#3f3a35' }
+    },
+    {
+      id: 'mochi_redbean', name: '麻薯红豆奶茶', brand: '本店特调', price: 23,
+      recipe: { tea: 'ceylon', milk: 'fresh', foam: null, fruit: null, toppings: ['mochi', 'redbean'], syrup: null },
+      unlock: 'pack_original', tags: ['milk', 'rich', 'warm'],
+      palette: { base: '#f7ebea', liquid: '#c9938f', accent: '#8e3b3b' }
+    },
+    {
+      id: 'fermented_osmanthus', name: '酒酿桂花奶茶', brand: '本店特调', price: 24,
+      recipe: { tea: 'duck', milk: 'fresh', foam: null, fruit: null, toppings: [], syrup: ['fermented', 'osmanthus'] },
+      unlock: 'pack_original', tags: ['milk', 'osmanthus', 'warm', 'trendy'],
+      palette: { base: '#faf3e3', liquid: '#e6cf9c', accent: '#e9c15c' }
+    }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // RESEARCH（20）：id, branch, name, cost, prereq[], unlocks{ingredients,drinks,flags}
+  // ---------------------------------------------------------------------------
+  const RESEARCH = [
+    { id: 'tea_adv', branch: 'ingredient', name: '进阶茶底', cost: 400, prereq: [], unlocks: { ingredients: ['duck', 'ceylon'], drinks: [], flags: [] } },
+    { id: 'tea_special', branch: 'ingredient', name: '特种茶底', cost: 900, prereq: ['tea_adv'], unlocks: { ingredients: ['tieguanyin', 'matcha'], drinks: [], flags: [] } },
+    { id: 'milk_dairy', branch: 'ingredient', name: '厚乳与生椰', cost: 500, prereq: [], unlocks: { ingredients: ['thick', 'coconut'], drinks: [], flags: [] } },
+    { id: 'milk_plant', branch: 'ingredient', name: '燕麦奶', cost: 650, prereq: ['milk_dairy'], unlocks: { ingredients: ['oat'], drinks: [], flags: [] } },
+    { id: 'foam_tech', branch: 'ingredient', name: '奶盖工艺', cost: 600, prereq: ['milk_dairy'], unlocks: { ingredients: ['milkfoam', 'cream'], drinks: [], flags: [] } },
+    { id: 'topping_classic', branch: 'ingredient', name: '经典小料', cost: 400, prereq: [], unlocks: { ingredients: ['coconutjelly', 'grassjelly', 'pudding', 'redbean', 'agar', 'icecream'], drinks: [], flags: [] } },
+    { id: 'topping_craft', branch: 'ingredient', name: '手作小料', cost: 800, prereq: ['topping_classic'], unlocks: { ingredients: ['boba', 'taro', 'mochi', 'barley', 'popping'], drinks: [], flags: [] } },
+    { id: 'fruit_tropical', branch: 'ingredient', name: '热带水果', cost: 450, prereq: [], unlocks: { ingredients: ['mango', 'orange', 'grapefruit', 'lemon'], drinks: [], flags: [] } },
+    { id: 'fruit_premium', branch: 'ingredient', name: '时令水果', cost: 600, prereq: ['fruit_tropical'], unlocks: { ingredients: ['greengrape', 'peachfruit'], drinks: [], flags: [] } },
+    { id: 'syrup_flavor', branch: 'ingredient', name: '风味糖浆', cost: 500, prereq: [], unlocks: { ingredients: ['brownsugar', 'osmanthus', 'caramel', 'peach', 'vanilla', 'cocoa', 'fermented'], drinks: [], flags: [] } },
+    { id: 'pack_heytea1', branch: 'menu', name: '喜茶经典', cost: 600, prereq: ['tea_adv', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['mango', 'greengrape', 'grapefruit'], flags: [] } },
+    { id: 'pack_heytea2', branch: 'menu', name: '喜茶进阶', cost: 900, prereq: ['milk_dairy', 'topping_craft', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['brownsugar_boba', 'taro_boba'], flags: [] } },
+    { id: 'pack_nayuki1', branch: 'menu', name: '奈雪经典', cost: 650, prereq: ['tea_adv', 'foam_tech', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['orange', 'grape_cheese', 'duck_treasure'], flags: [] } },
+    { id: 'pack_nayuki2', branch: 'menu', name: '奈雪进阶', cost: 800, prereq: ['syrup_flavor', 'topping_classic'], unlocks: { ingredients: [], drinks: ['osmanthus_milk', 'cocoa_treasure'], flags: [] } },
+    { id: 'pack_yidiandian', branch: 'menu', name: '1点点经典', cost: 750, prereq: ['milk_plant', 'foam_tech', 'topping_classic', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['four_marquise', 'icecream_blacktea', 'ovaltine', 'caramel_milk', 'lemon_tea'], flags: [] } },
+    { id: 'pack_chagee', branch: 'menu', name: '霸王茶姬进阶', cost: 850, prereq: ['tea_special', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['osmanthus_oolong', 'peach_oolong', 'white_fog', 'green_guanyin', 'magnolia'], flags: [] } },
+    { id: 'pack_original', branch: 'menu', name: '本店特调', cost: 1200, prereq: ['tea_special', 'milk_plant', 'foam_tech', 'topping_craft', 'fruit_premium', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['matcha_snow', 'coconut_taro', 'oat_oolong', 'jelly_milk', 'mochi_redbean', 'fermented_osmanthus'], flags: [] } },
+    { id: 'permit_staff', branch: 'business', name: '招聘许可', cost: 500, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['staffHiring'] } },
+    { id: 'platform_blue', branch: 'business', name: '小蓝外卖', cost: 900, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['platformBlue'] } },
+    { id: 'platform_yellow', branch: 'business', name: '小黄外卖', cost: 1400, prereq: ['platform_blue'], unlocks: { ingredients: [], drinks: [], flags: ['platformYellow'] } }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // EQUIPMENT（7 条线 × 3 级）：effects 为每级增量，等级 0 = 未购买。
+  // brew: teaSlots/brewSpeed/teaQuality；pearl: toppingSlots/toppingSpeed/toppingYield/prepSpeed；
+  // foam: foamYield/foamSpeed/foamQuality；sealer: sealSpeed/sealQuality；
+  // fridge: shelfMult/batchSlots/batchQuality；station: stations/makeSpeed；
+  // bag: bagCapacity/deliverySpeed。
+  // ---------------------------------------------------------------------------
+  const EQUIPMENT = [
+    {
+      id: 'brew', name: '萃茶机',
+      levels: [
+        { cost: 800, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 3 } },
+        { cost: 1800, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 3 } },
+        { cost: 3500, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 4 } }
+      ]
+    },
+    {
+      id: 'pearl', name: '珍珠锅',
+      levels: [
+        { cost: 600, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 1, prepSpeed: 0.05 } },
+        { cost: 1400, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 1, prepSpeed: 0.05 } },
+        { cost: 2800, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 2, prepSpeed: 0.10 } }
+      ]
+    },
+    {
+      id: 'foam', name: '奶盖机',
+      levels: [
+        { cost: 700, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 2 } },
+        { cost: 1600, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 2 } },
+        { cost: 3200, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 3 } }
+      ]
+    },
+    {
+      id: 'sealer', name: '封口机',
+      levels: [
+        { cost: 500, effects: { sealSpeed: 0.15, sealQuality: 2 } },
+        { cost: 1200, effects: { sealSpeed: 0.15, sealQuality: 2 } },
+        { cost: 2400, effects: { sealSpeed: 0.15, sealQuality: 3 } }
+      ]
+    },
+    {
+      id: 'fridge', name: '冷柜',
+      levels: [
+        { cost: 900, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 1 } },
+        { cost: 2000, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 1 } },
+        { cost: 4000, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 2 } }
+      ]
+    },
+    {
+      id: 'station', name: '制作工位',
+      levels: [
+        { cost: 1200, effects: { stations: 1, makeSpeed: 0.10 } },
+        { cost: 2600, effects: { stations: 1, makeSpeed: 0.10 } },
+        { cost: 5200, effects: { stations: 1, makeSpeed: 0.15 } }
+      ]
+    },
+    {
+      id: 'bag', name: '外卖保温箱',
+      levels: [
+        { cost: 500, effects: { bagCapacity: 2, deliverySpeed: 0.10 } },
+        { cost: 1100, effects: { bagCapacity: 2, deliverySpeed: 0.10 } },
+        { cost: 2200, effects: { bagCapacity: 3, deliverySpeed: 0.15 } }
+      ]
+    }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // STAFF_ROLES（5）：id, name, station, baseWage, statKeys[], glyph, color
+  // ---------------------------------------------------------------------------
+  const STAFF_ROLES = [
+    { id: 'prep', name: '备料员', station: 'prep', baseWage: 140, statKeys: ['speed', 'accuracy'], glyph: '刀', color: '#8fb56f' },
+    { id: 'maker', name: '制茶师', station: 'maker', baseWage: 180, statKeys: ['speed', 'accuracy'], glyph: '茶', color: '#e08b5f' },
+    { id: 'packer', name: '打包员', station: 'packer', baseWage: 120, statKeys: ['speed', 'stamina'], glyph: '袋', color: '#d5a13f' },
+    { id: 'rider', name: '骑手', station: 'rider', baseWage: 150, statKeys: ['speed', 'stamina'], glyph: '骑', color: '#6f9fd8' },
+    { id: 'manager', name: '店长', station: 'manager', baseWage: 320, statKeys: ['accuracy', 'stamina'], glyph: '账', color: '#b07fd1' }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // CAMPAIGNS（5 个模板）：id, name, desc, channel, orderBoost, avgPriceMult,
+  // platformFee, quota, days, cost, fixedTraffic
+  // ---------------------------------------------------------------------------
+  const CAMPAIGNS = [
+    { id: 'second_half', name: '第二杯半价', desc: '同款第二杯半价，吸引结伴客', channel: 'walkin', orderBoost: 0.25, avgPriceMult: 0.88, platformFee: 0, quota: 20, days: 3, cost: 0, fixedTraffic: 8 },
+    { id: 'student_combo', name: '学生套餐', desc: '凭学生证套餐立减，午后客流增加', channel: 'walkin', orderBoost: 0.20, avgPriceMult: 0.85, platformFee: 0, quota: 40, days: 4, cost: 120, fixedTraffic: 10 },
+    { id: 'delivery_coupon', name: '外卖满减', desc: '外卖平台满减券，配送单增加', channel: 'delivery', orderBoost: 0.30, avgPriceMult: 0.82, platformFee: 3, quota: 60, days: 5, cost: 180, fixedTraffic: 12 },
+    { id: 'groupbuy_deal', name: '团购套餐', desc: '团购平台限时套餐，集中出单', channel: 'groupbuy', orderBoost: 0.35, avgPriceMult: 0.80, platformFee: 2, quota: 50, days: 5, cost: 220, fixedTraffic: 15 },
+    { id: 'opening_event', name: '开业酬宾', desc: '开业前三天全场折扣，快速积累口碑', channel: 'walkin', orderBoost: 0.50, avgPriceMult: 0.75, platformFee: 0, quota: 30, days: 2, cost: 300, fixedTraffic: 25 }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // WEATHERS（5）：id, name, demandMult, tagBias[{tag, mult}]
+  // tagBias 引用 TAGS 中的饮品标签，对当天对应标签饮品做需求倾斜。
+  // ---------------------------------------------------------------------------
+  const WEATHERS = [
+    { id: 'sunny', name: '晴', demandMult: 1.00, tagBias: [{ tag: 'iced', mult: 1.10 }, { tag: 'light', mult: 1.05 }, { tag: 'warm', mult: 0.95 }] },
+    { id: 'cloudy', name: '多云', demandMult: 0.95, tagBias: [{ tag: 'classic', mult: 1.05 }, { tag: 'milk', mult: 1.03 }] },
+    { id: 'rain', name: '小雨', demandMult: 0.82, tagBias: [{ tag: 'warm', mult: 1.15 }, { tag: 'milk', mult: 1.05 }, { tag: 'iced', mult: 0.90 }] },
+    { id: 'heat', name: '热浪', demandMult: 1.18, tagBias: [{ tag: 'iced', mult: 1.30 }, { tag: 'fruit', mult: 1.15 }, { tag: 'rich', mult: 0.85 }] },
+    { id: 'cold', name: '降温', demandMult: 0.86, tagBias: [{ tag: 'warm', mult: 1.30 }, { tag: 'rich', mult: 1.15 }, { tag: 'iced', mult: 0.80 }] }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // EVENTS（8）：id, name, desc, demandAdd, budgetMult, type
+  // type: demand | budget | reputation | cost | platform | weather
+  // ---------------------------------------------------------------------------
+  const EVENTS = [
+    { id: 'payday', name: '发薪日', desc: '发薪日顾客更舍得花钱', demandAdd: 6, budgetMult: 1.20, type: 'budget' },
+    { id: 'school_festival', name: '校园庆典', desc: '校园活动带来一波学生客流', demandAdd: 12, budgetMult: 0.90, type: 'demand' },
+    { id: 'blogger_visit', name: '探店博主', desc: '博主到店打卡，口碑与客流小幅上升', demandAdd: 4, budgetMult: 1.10, type: 'reputation' },
+    { id: 'rival_open', name: '隔壁新店', desc: '隔壁新店抢走部分客流', demandAdd: -8, budgetMult: 0.95, type: 'demand' },
+    { id: 'ingredient_sale', name: '原料促销', desc: '供货商促销，今日备料成本下降', demandAdd: 0, budgetMult: 1.00, type: 'cost' },
+    { id: 'platform_groupbuy', name: '平台团购', desc: '外卖平台团购活动带来集中订单', demandAdd: 8, budgetMult: 0.85, type: 'platform' },
+    { id: 'weekend_market', name: '周末市集', desc: '周末市集带来逛街客流', demandAdd: 10, budgetMult: 1.05, type: 'demand' },
+    { id: 'cold_snap', name: '气温骤变', desc: '气温骤变更多人点热饮', demandAdd: -3, budgetMult: 1.00, type: 'weather' }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // BALANCE：经济 / 时间 / 需求 / 评价 / 员工 / 外卖公式系数
+  // ---------------------------------------------------------------------------
+  const BALANCE = {
+    // 经济与时间（DATA_SPEC 指定值）
+    cash: 3000,
+    rent: 150,
+    gameMinutesPerSecond: 2,
+    prepStart: 480,
+    openMinute: 600,
+    closeMinute: 1200,
+    prepLatePenalty: 0.03,
+    prepLatePenaltyStepMin: 10,
+    prepLatePenaltyMax: 0.30,
+    serviceSeconds: 300,
+    maxDebtLoans: 4,
+    loanAmount: 500,
+    loanInterest: 0.05,
+    // 常备成本（不进 INGREDIENTS）
+    cupCost: 0.6,
+    packagingCost: 0.8,
+    // 备料品质
+    prep: {
+      perfectQuality: 100,
+      goodQuality: 80,
+      autoQuality: 60,
+      perfectEarlyMin: 6,
+      perfectLateMin: 6,
+      maxBatchesPerTask: 3
+    },
+    // 需求
+    demand: {
+      walkinBase: 12,
+      walkinPerDay: 1.35,
+      starTrafficWeight: 4,
+      weekdayMult: 1.0,
+      weekendMult: 1.25,
+      weekendDays: [0, 6],
+      lateMultMin: 0.6,
+      groupbuyOrderWeight: 0.6,
+      deliveryBaseOrders: 6,
+      deliveryMenuWeight: 0.4,
+      deliveryRatingWeight: 1.0
+    },
+    // 定价→转化
+    pricing: {
+      conversionBase: 1.15,
+      conversionPriceWeight: 0.45,
+      conversionStarWeight: 0.04,
+      conversionMenuWeight: 0.01,
+      conversionMenuFree: 4,
+      conversionMenuMax: 0.08,
+      conversionMin: 0.25,
+      conversionMax: 1.20
+    },
+    // 评价 / 小费 / 口碑
+    review: {
+      coreWeight: 55,
+      sizeWeight: 5,
+      sugarWeight: 8,
+      iceWeight: 7,
+      waitWeight: 15,
+      qualityWeight: 10,
+      lowStarCap: 3.5,
+      repKeep: 0.92,
+      repNew: 0.08,
+      tipHigh: 3,
+      tipMid: 2,
+      tipLow: 1,
+      vipTipMult: 2
+    },
+    // 员工
+    staff: {
+      max: 6,
+      candidateCount: 3,
+      statMin: 1,
+      statMax: 5,
+      makeBaseSeconds: 30,
+      complexityMin: 0.8,
+      complexityMax: 1.3,
+      sealSpeedMin: 0.75,
+      errorBase: 0.20,
+      errorAccuracyWeight: 0.035,
+      errorMin: 0.01,
+      errorMax: 0.20,
+      staminaPerOrder: 2
+    },
+    // 外卖
+    delivery: {
+      blueFee: 0.15,
+      yellowFee: 0.18,
+      platformRiderFee: 3,
+      selfRiderDailyWage: 120,
+      lateRatingPenalty: 0.2,
+      errorRatingPenalty: 0.3,
+      platformDeliverySeconds: 240,
+      riderSpeed: 1.0,
+      platformRatingMin: 1,
+      platformRatingMax: 5
+    },
+    // 设备
+    equipment: { maxLevel: 3 },
+    // 废料
+    waste: { recycleReturn: 0.5, discardCost: 0 }
+  };
+
+  // ---------------------------------------------------------------------------
+  // INITIAL：起始解锁 / 现金 / 菜单 / 设备
+  // 初始原料 = starter 原料 + 4 款初始饮品配方所需全部原料。
+  // ---------------------------------------------------------------------------
+  const DRINK_INDEX = {};
+  DRINKS.forEach(function (drink) { DRINK_INDEX[drink.id] = drink; });
+
+  function initialMenuEntry(drinkId) {
+    const drink = DRINK_INDEX[drinkId];
+    return { drinkId: drinkId, price: drink.price, deliveryPrice: drink.price + 2, active: true };
+  }
+
+  const INITIAL = {
+    cash: 3000,
+    rep: 60,
+    day: 1,
+    phase: 'prep',
+    clockMinute: 480,
+    weatherId: 'sunny',
+    eventId: null,
+    ingredients: ['jasmine', 'four', 'dahongpao', 'fresh', 'cheese', 'blackpearl', 'grape', 'strawberry'],
+    drinks: ['grape', 'strawberry', 'boba', 'boya'],
+    nodes: [],
+    equipment: { brew: 0, pearl: 0, foam: 0, sealer: 0, fridge: 0, station: 0, bag: 0 },
+    menu: ['grape', 'strawberry', 'boba', 'boya'].map(initialMenuEntry),
+    flags: { tutorialDone: false, endingSeen: false, staffHiring: false, platformBlue: false, platformYellow: false },
+    staff: { max: 6, roster: [], candidates: [], lastRefreshDay: 0 },
+    platforms: { blue: { enabled: false, rating: 5.0 }, yellow: { enabled: false, rating: 5.0 } },
+    settings: { sound: true, motion: true }
+  };
+
+  // ---------------------------------------------------------------------------
+  // LABELS：糖度 / 冰量 / 杯型 / 分类 / 研发节点名等展示文案
+  // ---------------------------------------------------------------------------
+  const LABELS = {
+    SUGAR: { 0: '0 糖', 3: '三分糖', 5: '五分糖', 7: '七分糖', 10: '全糖' },
+    ICE: { none: '去冰', less: '少冰', normal: '正常冰', more: '多冰' },
+    SIZE: { '中杯': '中杯', '大杯': '大杯' },
+    CATEGORY: { tea: '茶底', milk: '奶基', foam: '奶盖', syrup: '糖浆', topping: '小料', fruit: '水果' },
+    BRANCH: { ingredient: '原料研发', menu: '菜单研发', business: '经营研发' },
+    RESEARCH: RESEARCH.reduce(function (map, node) { map[node.id] = node.name; return map; }, {}),
+    EQUIPMENT: EQUIPMENT.reduce(function (map, line) { map[line.id] = line.name; return map; }, {})
+  };
+
+  return {
+    INGREDIENTS: INGREDIENTS,
+    DRINKS: DRINKS,
+    RESEARCH: RESEARCH,
+    EQUIPMENT: EQUIPMENT,
+    STAFF_ROLES: STAFF_ROLES,
+    CAMPAIGNS: CAMPAIGNS,
+    WEATHERS: WEATHERS,
+    EVENTS: EVENTS,
+    BALANCE: BALANCE,
+    INITIAL: INITIAL,
+    LABELS: LABELS,
+    TAGS: TAGS,
+    tagName: tagName
+  };
+}));
