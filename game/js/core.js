@@ -157,7 +157,7 @@
         history: []
       },
       totals: { served: 0, revenue: 0, profit: 0, losses: 0, days: 0 },
-      flags: { tutorialDone: false, endingSeen: false, staffHiring: false, platformBlue: false, platformYellow: false },
+      flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
       settings: { sound: true, motion: true }
     };
     const starter = s.research.drinks.slice();
@@ -232,6 +232,7 @@
       }
     });
     (u.flags || []).forEach(f => { state.flags[f] = true; });
+    if (num(u.staffSlots, 0)) state.staff.max += num(u.staffSlots, 0);
     if (nodeId === 'permit_staff') state.flags.staffHiring = true;
     if (nodeId === 'platform_blue') state.flags.platformBlue = true;
     if (nodeId === 'platform_yellow') state.flags.platformYellow = true;
@@ -312,8 +313,28 @@
       size: target.size, sugar: target.sugar, ice: target.ice,
       tea: target.tea, milk: target.milk, foam: target.foam, fruit: target.fruit,
       toppings: asArray(target.toppings).slice(), syrup: normalSyrup(target.syrup),
-      extraTopping: target.extraTopping || null
+      extraTopping: target.extraTopping || null,
+      sequence: recommendedSequence(target)
     };
+  }
+  function sequenceParts(target) {
+    const parts = [];
+    if (target && target.tea) parts.push('tea');
+    if (target && target.milk) parts.push('milk');
+    if (target && target.foam) parts.push('foam');
+    if (target && target.fruit) parts.push('fruit');
+    if (target && asArray(target.toppings).length) parts.push('toppings');
+    if (target && asArray(target.syrup).length) parts.push('syrup');
+    return parts;
+  }
+  function recommendedSequence(target) {
+    return sequenceParts(target);
+  }
+  function sequenceMatches(target, sequence) {
+    const rec = recommendedSequence(target);
+    const actual = asArray(sequence).filter(part => rec.includes(part));
+    if (!actual.length) return true; // staff / old saves follow the house order
+    return actual.length === rec.length && actual.every((part, i) => part === rec[i]);
   }
   function extraToppingPrice(cup) { return cup && cup.extraTopping ? 3 : 0; }
   function swapPrice(target, cup) {
@@ -411,7 +432,9 @@
     return 1;
   }
   function prepHelp(state) {
-    return state.staff.roster.some(s => s.role === 'prep' && s.station === 'prep');
+    return state.staff.roster
+      .filter(s => s.station === 'prep')
+      .reduce((best, s) => Math.max(best, staffSkill(s, 'prep')), 0);
   }
   function startPrepTask(state, spec) {
     const station = spec.station;
@@ -428,7 +451,7 @@
     if (state.cash < cost) return { ok: false, reason: '现金不足，需要 ' + fmtMoney(cost) };
     const eff = equipmentEffects(state);
     let mult = station === 'tea' ? eff.brewSpeed : station === 'pearl' ? eff.pearlSpeed : station === 'foam' ? eff.foamSpeed : 1;
-    if (prepHelp(state)) mult *= .75;
+    if (prepHelp(state)) mult *= (1 - prepHelp(state) * .04);
     const task = {
       id: 'task' + (++taskSeq), station, ingredientId, batches,
       startedAt: now(state),
@@ -458,7 +481,7 @@
     else if (Math.abs(diff) <= 4) quality = 100;
     else if (Math.abs(diff) <= 10) quality = 82;
     else quality = 60;
-    if (prepHelp(state)) quality = clamp(quality + 5, 0, 100);
+    if (prepHelp(state)) quality = clamp(quality + Math.round(prepHelp(state) * 1.2), 0, 100);
     const i = ing(task.ingredientId);
     let servings = num(i?.yield, 1) * task.batches;
     if (task.station === 'pearl') servings += equipmentEffects(state).pearlBonus * task.batches;
@@ -476,6 +499,20 @@
     state.batches.push(batch);
     state.prepTasks = state.prepTasks.filter(t => t.id !== task.id);
     return { ok: true, batch, quality };
+  }
+  function tickPrepStaff(state) {
+    const cooks = state.staff.roster.filter(s => s.station === 'prep' && s.status !== 'break');
+    if (!cooks.length) return;
+    for (const s of cooks) {
+      const task = state.prepTasks.find(t => now(state) >= t.readyAt);
+      if (task) {
+        collectPrepTask(state, task.id);
+        s.status = 'working';
+        s.stamina = clamp(s.stamina - 1, 0, 100);
+      } else if (s.status === 'working') {
+        s.status = 'idle';
+      }
+    }
   }
   let batchSeq = 0;
   function expireBatches(state) {
@@ -740,7 +777,7 @@
       drinkId: entry.drinkId, custom,
       price: orderPrice(state, entry.drinkId, type, custom, campaign),
       at: clamp(at, OPEN_MIN, CLOSE_MIN - 10),
-      vip: rand(state) < .1
+      vip: rand(state) < .14
     };
   }
   function openShop(state) {
@@ -839,11 +876,13 @@
     const iceScore = (c.ice || t.ice) === t.ice ? 7 : 0;
     const waitScore = 15 * (1 - waitedRatio(state, order));
     const quality = num(order.quality, 100) / 100 * 10;
-    const score = clamp(coreScore + sizeScore + sugarScore + iceScore + waitScore + quality - (extraWrong ? 2 : 0), 0, 100);
+    const sequenceOk = sequenceMatches(t, c.sequence);
+    const sequenceScore = sequenceOk ? 2 : 0;
+    const score = clamp(coreScore + sizeScore + sugarScore + iceScore + waitScore + quality + sequenceScore - (extraWrong ? 2 : 0), 0, 100);
     let rating = clamp(1 + 4 * score / 100, 1, 5);
     const coreWrong = coreMatches < checks.length;
     if (coreWrong) rating = Math.min(3.5, rating);
-    if (score >= 92) rating = Math.max(rating, 4.7);
+    else if (score >= 92) rating = Math.max(rating, 4.7);
     const tips = order.type === 'walkin'
       ? (coreWrong ? 0 : rating >= 4.5 ? (order.customer.vip ? 6 : 3) : rating >= 3.5 ? (order.customer.vip ? 4 : 2) : rating >= 2.5 ? 1 : 0)
       : 0;
@@ -852,7 +891,7 @@
     else if (rating >= 3.6) text = pick(state, ['还不错，下次少冰一点。', '味道没问题，就是有点慢。', '正常发挥，包装再稳一点就好了。']);
     else if (rating >= 2.6) text = '和我想的不太一样，不过也能喝。';
     else text = coreWrong ? '这不是我点的那杯……' : '等太久了。';
-    return { score: round(score), rating: round(rating * 10) / 10, tips, coreWrong, reasons, text, waitScore: round(waitScore), qualityScore: round(quality) };
+    return { score: round(score), rating: round(rating * 10) / 10, tips, coreWrong, reasons, text, waitScore: round(waitScore), qualityScore: round(quality), sequenceOk, sequenceScore };
   }
   function reviewOrder(state, order) {
     const cup = order.cup;
@@ -896,22 +935,42 @@
   // ---------------------------------------------------------------
   // staff
   // ---------------------------------------------------------------
+  const STAFF_STATIONS = ['prep', 'maker', 'packer', 'rider', 'manager'];
+  function staffSkill(staff, station) {
+    if (!staff) return 1;
+    if (staff.skills && Number.isFinite(Number(staff.skills[station]))) {
+      return clamp(Math.round(num(staff.skills[station], 1)), 1, 5);
+    }
+    // Old saves / synthetic test staff: fall back to their primary role.
+    if (staff.role === station) return clamp(Math.round(num(staff.accuracy, num(staff.speed, 3))), 1, 5);
+    return 1;
+  }
+
   function refreshCandidates(state) {
     if (state.staff.lastRefreshDay === state.day) return state.staff.candidates;
     const roles = STAFF_ROLES.length ? STAFF_ROLES : [{ id: 'maker', name: '制茶师', wage:[120,220] }];
-    const names = ['小满','阿禾','阿哲','小野','团子','露露','阿森','一一','七喜','可可','阿桃','米粒'];
+    const names = ['小满','阿禾','阿哲','小野','团子','露露','阿森','小一','七喜','可可','阿桃','米粒'];
+    const namePool = names.slice();
     state.staff.candidates = [0, 1, 2].map((_, i) => {
       const role = pick(state, roles);
-      const speed = randInt(state, 1, 5);
-      const accuracy = randInt(state, 2, 5);
+      const name = namePool.length ? namePool.splice(randInt(state, 0, namePool.length - 1), 1)[0] : '店员' + (i + 1);
+      const skills = {};
+      for (const id of STAFF_STATIONS) skills[id] = 1;
+      const primarySkill = randInt(state, 3, 5);
+      skills[role.id] = primarySkill;
+      const second = pick(state, STAFF_STATIONS.filter(id => id !== role.id));
+      skills[second] = Math.max(skills[second], randInt(state, 2, 4));
       const base = num(role.baseWage, 150);
       const wage = Math.max(90, base + randInt(state, -20, 50));
       return {
         id: 'cand' + state.day + '_' + i,
-        name: pick(state, names),
+        name,
         role: role.id,
         roleName: role.name,
-        speed, accuracy, wage,
+        skills,
+        speed: skills.maker,
+        accuracy: skills.maker,
+        wage,
         stamina: 100,
         glyph: role.glyph || '☕',
         color: role.color || '#5bc6b4'
@@ -928,9 +987,15 @@
     const fee = c.wage * 2;
     if (state.cash < fee) return { ok: false, reason: '招聘费不足（' + fmtMoney(fee) + '）' };
     state.cash -= fee;
+    const skills = {};
+    for (const id of STAFF_STATIONS) {
+      skills[id] = c.skills && Number.isFinite(Number(c.skills[id]))
+        ? clamp(Math.round(Number(c.skills[id])), 1, 5)
+        : (c.role === id ? clamp(Math.round(num(c.accuracy, 3)), 1, 5) : 1);
+    }
     state.staff.roster.push({
       id: 'staff' + (++staffSeq), name: c.name, role: c.role,
-      roleName: c.roleName, speed: c.speed, accuracy: c.accuracy,
+      roleName: c.roleName, skills, speed: skills.maker, accuracy: skills.maker,
       wage: c.wage, stamina: 100, station: 'none', status: 'idle',
       glyph: c.glyph, color: c.color
     });
@@ -948,17 +1013,22 @@
   function assignStaff(state, staffId, station) {
     const s = state.staff.roster.find(x => x.id === staffId);
     if (!s) return { ok: false, reason: '员工不存在' };
-    if (station === 'none') { s.station = 'none'; s.status = 'idle'; return { ok: true }; }
-    if (s.role === 'manager' && station !== 'manager') return { ok: false, reason: '店长只能坐镇管理岗' };
-    if (s.role === 'prep' && station !== 'prep') return { ok: false, reason: '备料师只能去备料岗' };
-    if (s.role === 'maker' && station !== 'maker') return { ok: false, reason: '制茶师只能去制作岗' };
-    if (s.role === 'packer' && station !== 'packer') return { ok: false, reason: '打包员只能去打包岗' };
-    if (s.role === 'rider' && station !== 'rider') return { ok: false, reason: '骑手只能去外送岗' };
+    if (station === 'none') {
+      state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
+      s.station = 'none'; s.status = 'idle';
+      return { ok: true };
+    }
+    if (!STAFF_STATIONS.includes(station)) return { ok: false, reason: '没有这个岗位' };
+    if (s.station === station) return { ok: true };
     const cap = stationCapacity(state, station);
     const used = state.staff.roster.filter(x => x.station === station && x.id !== staffId).length;
     if (used >= cap) return { ok: false, reason: '该工位已满' };
+    if (s.status === 'working') {
+      state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
+      s.status = 'idle';
+    }
     s.station = station;
-    s.status = s.status === 'working' ? 'working' : 'idle';
+    s.status = 'idle';
     return { ok: true };
   }
   function stationCapacity(state, station) {
@@ -988,15 +1058,18 @@
   }
   function makeSeconds(state, order, staff) {
     const eff = equipmentEffects(state);
-    const speed = Math.max(1, num(staff?.speed, 3));
-    return Math.max(2.2, 26 / speed * makeComplexity(order.targetCup) / eff.sealSpeed);
+    const skill = staffSkill(staff, 'maker');
+    return Math.max(2.2, 26 / skill * makeComplexity(order.targetCup) / eff.sealSpeed);
   }
   function managerBonus(state) {
-    return state.staff.roster.some(s => s.role === 'manager' && s.station === 'manager') ? 1 : 0;
+    return state.staff.roster
+      .filter(s => s.station === 'manager')
+      .reduce((best, s) => Math.max(best, staffSkill(s, 'manager') / 5), 0);
   }
   function applyStaffErrors(state, order, staff) {
     const eff = equipmentEffects(state);
-    const chance = clamp(.20 - num(staff.accuracy, 3) * .035 - eff.errorReduce - managerBonus(state) * .04, .01, .2);
+    const accuracy = staffSkill(staff, 'maker');
+    const chance = clamp(.20 - accuracy * .035 - eff.errorReduce - managerBonus(state) * .04, .01, .2);
     const cup = cupFromTarget(order.targetCup);
     const errors = [];
     if (rand(state) < chance) {
@@ -1061,7 +1134,10 @@
     state.stats.serveCost += serveExtrasCost(state, made.cup, order.type === 'delivery');
     if (order.type === 'delivery') {
       order.status = 'packing';
-      order.packRemaining = Math.max(1.5, 4 - state.staff.roster.filter(s => s.role === 'packer' && s.station === 'packer').length * 1.2);
+      const bestPacker = state.staff.roster
+        .filter(s => s.station === 'packer')
+        .reduce((best, s) => Math.max(best, staffSkill(s, 'packer')), 0);
+      order.packRemaining = Math.max(1.2, 4 - bestPacker * .5);
     } else {
       reviewOrder(state, order);
     }
@@ -1075,7 +1151,7 @@
         continue;
       }
       if (s.status !== 'working') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
-      if (s.role !== 'maker' || s.station !== 'maker' || s.status === 'break') continue;
+      if (s.station !== 'maker' || s.status === 'break') continue;
       let current = state.orders.find(o => o.staffId === s.id && o.status === 'making');
       if (!current) {
         const queued = state.orders.filter(o => o.status === 'queued').sort((a, b) => a.createdAt - b.createdAt);
@@ -1126,11 +1202,12 @@
     }
   }
   function assignDelivery(state, order) {
-    const rider = state.staff.roster.find(s => s.role === 'rider' && s.station === 'rider' && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
+    const rider = state.staff.roster.find(s => s.station === 'rider' && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
     if (rider) {
       order.riderId = rider.id;
       rider.status = 'working';
-      order.deliveryRemaining = 18 / Math.max(1, rider.speed / 3) / equipmentEffects(state).deliverySpeed;
+      const skill = staffSkill(rider, 'rider');
+      order.deliveryRemaining = 20 / (0.75 + skill * .1) / equipmentEffects(state).deliverySpeed;
       order.riderName = rider.name;
     } else {
       order.riderId = 'platform';
@@ -1174,7 +1251,8 @@
       size: cup.size, sugar: num(cup.sugar, 7), ice: cup.ice,
       tea: cup.tea || null, milk: cup.milk || null, foam: cup.foam || null,
       fruit: cup.fruit || null, toppings: asArray(cup.toppings).filter(Boolean),
-      syrup: normalSyrup(cup.syrup), extraTopping: cup.extraTopping || null
+      syrup: normalSyrup(cup.syrup), extraTopping: cup.extraTopping || null,
+      sequence: asArray(cup.sequence)
     };
     if (actual.extraTopping && !actual.toppings.includes(actual.extraTopping)) actual.toppings.push(actual.extraTopping);
     const check = canConsumeCup(state, actual);
@@ -1352,6 +1430,7 @@
     if (!state || state.clock?.paused) return { events };
     if (state.phase === 'prep') {
       state.clock.minute += num(dt, 0) * GMPS;
+      tickPrepStaff(state);
       if (state.clock.minute >= CLOSE_MIN) {
         const c = closeDay(state);
         events.push({ type: 'phase', phase: 'closing' });
@@ -1362,12 +1441,13 @@
     if (state.phase !== 'service') return { events };
     state.clock.minute += num(dt, 0) * GMPS;
     state.service.elapsed += dt;
+    tickPrepStaff(state);
     spawnPlanOrders(state);
     tickOrders(state, dt);
     tickStaff(state, dt);
     // staff drain/rest
     for (const s of state.staff.roster) {
-      if (s.status === 'working' && s.role !== 'maker') s.stamina = clamp(s.stamina - dt * .05, 0, 100);
+      if (s.status === 'working' && s.station !== 'maker') s.stamina = clamp(s.stamina - dt * .05, 0, 100);
       if (s.status === 'idle') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
     }
     // delivery staff can only be freed by tickOrders; no extra.
@@ -1413,18 +1493,27 @@
       if (!s.menu.length) s.menu = starterDrinks().map(id => ({ drinkId: id, price: DRINK[id].price, deliveryPrice: DRINK[id].price + 2, active: true }));
       s.campaigns = Array.isArray(s.campaigns) ? s.campaigns.slice(0, 4) : [];
       s.staff = s.staff || { roster: [], candidates: [], max: 6, lastRefreshDay: 0 };
-      s.staff.roster = Array.isArray(s.staff.roster) ? s.staff.roster.slice(0, 8) : [];
+      s.staff.roster = Array.isArray(s.staff.roster) ? s.staff.roster.slice(0, 12) : [];
       s.staff.candidates = Array.isArray(s.staff.candidates) ? s.staff.candidates.slice(0, 5) : [];
-      s.staff.max = clamp(num(s.staff.max, 6), 1, 8);
-      s.staff.roster = s.staff.roster.filter(x => x && x.id && x.role).map(x => ({
-        ...x,
-        speed: clamp(num(x.speed, 3), 1, 5),
-        accuracy: clamp(num(x.accuracy, 3), 1, 5),
-        wage: Math.max(0, num(x.wage, 120)),
-        stamina: clamp(num(x.stamina, 100), 0, 100),
-        station: x.station || 'none',
-        status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle'
-      }));
+      s.staff.max = clamp(num(s.staff.max, 6), 1, 12);
+      s.staff.roster = s.staff.roster.filter(x => x && x.id && x.role).map(x => {
+        const skills = {};
+        for (const role of STAFF_STATIONS) {
+          skills[role] = x.skills && Number.isFinite(Number(x.skills[role]))
+            ? clamp(Math.round(Number(x.skills[role])), 1, 5)
+            : (x.role === role ? clamp(Math.round(num(x.accuracy, num(x.speed, 3))), 1, 5) : 1);
+        }
+        return {
+          ...x,
+          skills,
+          speed: clamp(num(x.speed, skills.maker), 1, 5),
+          accuracy: clamp(num(x.accuracy, skills.maker), 1, 5),
+          wage: Math.max(0, num(x.wage, 120)),
+          stamina: clamp(num(x.stamina, 100), 0, 100),
+          station: x.station || 'none',
+          status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle'
+        };
+      });
       s.platforms = s.platforms || {};
       for (const id of ['blue','yellow']) {
         s.platforms[id] = s.platforms[id] || { enabled: false, rating: 5 };
@@ -1433,7 +1522,7 @@
       }
       s.weatherId = (WEATHERS.find(w => w.id === s.weatherId) ? s.weatherId : (WEATHERS[0]?.id || 'sunny'));
       s.eventId = EVENTS.find(e => e.id === s.eventId) ? s.eventId : null;
-      s.flags = Object.assign({ tutorialDone:false, endingSeen:false, staffHiring:false, platformBlue:false, platformYellow:false }, s.flags || {});
+      s.flags = Object.assign({ tutorialDone:false, endingSeen:false, staffHiring:false, staffCap1:false, staffCap2:false, platformBlue:false, platformYellow:false }, s.flags || {});
       s.totals = Object.assign({ served:0, revenue:0, profit:0, losses:0, days:0 }, s.totals || {});
       s.settings = Object.assign({ sound:true, motion:true }, s.settings || {});
       s.rngCursor = Math.max(0, num(s.rngCursor, 0));

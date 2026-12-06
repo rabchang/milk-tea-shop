@@ -467,6 +467,8 @@ async function main() {
     });
     const research = await page.state('return { nodes: s.research.nodes.slice(), staffHiring: s.flags.staffHiring, platformBlue: s.flags.platformBlue, cash: s.cash };');
     check('研发：购买 2 个节点并解锁招聘/外卖权限', research.nodes.includes('permit_staff') && research.nodes.includes('platform_blue') && research.staffHiring && research.platformBlue, '现金 ' + Math.round(research.cash));
+    const tree = await page.evaluate(`({ rows: document.querySelectorAll('.setup-tree-row').length, branches: document.querySelectorAll('.setup-tree-branch').length })`);
+    check('研发：树状布局 3 分支、全部节点', tree.rows >= 22 && tree.branches === 3, JSON.stringify(tree));
     await sleep(200);
     await page.screenshot('qa-1440-research.png');
     await page.overflow('research-1440');
@@ -519,11 +521,21 @@ async function main() {
       verify: `MT.App.getState().staff.roster[0].station === 'maker'`
     });
     check('员工：排班到制作岗', (await page.state('return s.staff.roster[0].station;')) === 'maker', 'staff=' + staffId);
+    await page.click('[data-act="assign-skill"][data-id="' + staffId + '"][data-station="packer"]', {
+      desc: '多岗位：切到打包岗',
+      verify: `MT.App.getState().staff.roster[0].station === 'packer'`
+    });
+    check('员工：身兼打包岗', (await page.state('return s.staff.roster[0].station;')) === 'packer');
+    await page.click('[data-act="assign-skill"][data-id="' + staffId + '"][data-station="maker"]', {
+      desc: '多岗位：切回制作岗',
+      verify: `MT.App.getState().staff.roster[0].station === 'maker'`
+    });
     // 先排班再休息，保证准备阶段没有员工抢先接单（稍后用 Core 重新排班来验证自动制作）
     await page.click('[data-act="assign-staff"][data-id="' + staffId + '"]', {
       desc: '点击「休息」取消排班（避免抢手工台的单）',
       verify: `MT.App.getState().staff.roster[0].station === 'none'`
     });
+    await page.evaluate(`(() => { window.scrollTo(0,0); const b=document.querySelector('.work-body'); if(b) b.scrollTop=0; return true; })()`);
     await page.screenshot('qa-1440-staff.png');
 
     // =========== 6. 外卖平台（真实点击） ===========
@@ -558,11 +570,48 @@ async function main() {
       return o ? { id: o.id, drinkId: o.drinkId, targetTea: o.targetCup.tea, patience: o.patience } : null;`);
     check('营业：出现可手工制作的排队订单', !!manualOrder, manualOrder ? manualOrder.drinkId + ' ' + manualOrder.id : '');
     if (!manualOrder) throw new Error('没有可手工制作的订单');
+    await sleep(350);
+    const serviceVisual = await page.evaluate(`({
+      line: !!document.querySelector('.svc-line'),
+      cups: document.querySelectorAll('.svc-order-cup svg').length,
+      flows: document.querySelectorAll('.svc-flow').length
+    })`);
+    check('营业：流水线、订单杯图、阶段进度可见', serviceVisual.line && serviceVisual.cups > 0 && serviceVisual.flows > 0, JSON.stringify(serviceVisual));
+    await page.click('[data-act="open-prep"]', {
+      desc: '营业中打开备料间',
+      verify: '!!document.querySelector(".svc-prep-panel")'
+    });
+    check('营业：备料面板打开', !!(await page.evaluate('!!document.querySelector(".svc-prep-panel")')));
+    await page.screenshot('qa-1440-prep-live.png');
+    const prepBefore = await page.state('return s.prepTasks.length;');
+    const prepButton = await page.evaluate(`(() => {
+      const b = document.querySelector('.svc-prep-panel [data-act="start-prep"]');
+      if (!b) return false;
+      b.click();
+      return true;
+    })()`);
+    await sleep(250);
+    const prepAfter = await page.state('return s.prepTasks.length;');
+    check('营业：可以在开门后备料', !!prepButton && prepAfter > prepBefore, prepBefore + ' → ' + prepAfter);
+    await page.click('[data-act="close-prep"]', {
+      desc: '关闭备料间',
+      verify: '!document.querySelector(".svc-prep-panel")'
+    });
     await page.click('[data-act="order"][data-order-id="' + manualOrder.id + '"]', {
       desc: '点订单「亲手制作」',
       verify: '!!document.querySelector(".svc-manual")'
     });
     check('手工台：打开', !!(await page.evaluate('!!document.querySelector(".svc-manual")')));
+    const seq = await page.evaluate(`({ steps: document.querySelectorAll('.svc-seq-step').length, moves: document.querySelectorAll('[data-act="seq-move"]:not([disabled])').length, cup: !!document.querySelector('.svc-cup-build svg') })`);
+    check('手工台：制作顺序 + 杯图', seq.steps > 0 && seq.cup, JSON.stringify(seq));
+    if (seq.moves > 0) {
+      const seqFirst = await page.evaluate(`document.querySelector('.svc-seq-step b') ? document.querySelector('.svc-seq-step b').textContent : null`);
+      await page.click('[data-act="seq-move"]:not([disabled])', { desc: '手工台调整制作顺序' });
+      const seqSecond = await page.evaluate(`document.querySelector('.svc-seq-step b') ? document.querySelector('.svc-seq-step b').textContent : null`);
+      check('手工台：顺序按钮生效', seqFirst !== seqSecond, (seqFirst || '') + ' → ' + (seqSecond || ''));
+    } else {
+      check('手工台：顺序按钮存在（该饮品只有一步）', seq.steps > 0);
+    }
     // 真实点击一个错误茶底（与订单目标不同且有库存）
     const wrongTea = await page.evaluate(`(() => {
       const s = MT.App.getState();
@@ -577,6 +626,8 @@ async function main() {
         desc: '手工台选择错误茶底：' + wrongTea
       });
     }
+    await sleep(200);
+    await page.evaluate(`(() => { window.scrollTo(0,0); const b=document.querySelector('.work-body'); if(b) b.scrollTop=0; return true; })()`);
     await sleep(200);
     await page.screenshot('qa-1440-manual.png');
     await page.click('[data-act="serve"]', {
@@ -626,7 +677,7 @@ async function main() {
     const deliveryResult = await page.state('return { deliveries: s.stats.deliveries, late: s.stats.lateDeliveries, rating: s.platforms.blue.rating, fees: s.stats.platformFees };');
     check('外卖：至少 1 单完成配送', deliveryResult.deliveries >= 1, JSON.stringify(deliveryResult));
     check('外卖：平台评分合法', Number.isFinite(deliveryResult.rating) && deliveryResult.rating >= 1 && deliveryResult.rating <= 5);
-    await page.evaluate('window.scrollTo(0,0)');
+    await page.evaluate(`(() => { window.scrollTo(0,0); const b=document.querySelector('.work-body'); if(b) b.scrollTop=0; return true; })()`);
     await sleep(200);
     await page.screenshot('qa-1440-service.png');
     await page.overflow('service-running-1440');

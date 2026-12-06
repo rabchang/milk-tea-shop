@@ -507,6 +507,116 @@
 .setup-platform .setup-reason { margin: 0; }
 .setup-platform .btn[disabled] { box-shadow: none; }
 
+/* ---------------- 研发树 / 员工多岗位 ---------------- */
+.setup-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.setup-tree-branch {
+  border: 1.5px solid #e6d1b9;
+  border-radius: 12px;
+  background: #fffaf2;
+  padding: 7px;
+  min-width: 0;
+}
+.setup-tree-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1.5px dashed #ead4bc;
+}
+.setup-tree-head h3 { margin: 0; font-size: 12px; }
+.setup-tree-head .eyebrow { margin-bottom: 1px; font-size: 6.5px; }
+.setup-tree-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-left: 10px;
+}
+.setup-tree-list::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  bottom: 8px;
+  border-left: 1.5px solid #dcc5a9;
+}
+.setup-tree-row {
+  position: relative;
+  margin-left: calc(var(--depth, 0) * 6px);
+  padding-left: 7px;
+}
+.setup-tree-row::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 15px;
+  width: 9px;
+  border-top: 1.5px solid #dcc5a9;
+}
+.setup-tree-row::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #d6a441;
+  border: 1px solid #a97f33;
+}
+.setup-tree-depth {
+  display: inline-block;
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  z-index: 1;
+  min-width: 13px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: #f7e8d4;
+  color: #987d61;
+  font-size: 7px;
+  font-weight: 900;
+  text-align: center;
+}
+.setup-tree .setup-node { padding: 7px; gap: 4px; }
+.setup-tree .setup-node-head b { font-size: 10px; }
+.setup-tree .setup-node-line { font-size: 7.5px; line-height: 1.45; }
+.setup-tree .setup-node-foot .btn { min-height: 24px; font-size: 8px; }
+.setup-tree .setup-node-head .setup-cost { font-size: 9px; }
+
+.setup-skill-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.setup-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 18px;
+  padding: 1px 5px;
+  border: 1px solid #dfc9af;
+  border-radius: 5px;
+  background: #fffaf2;
+  color: #755f49;
+  font-size: 7.5px;
+  font-weight: 800;
+  font-family: inherit;
+}
+.setup-skill b { color: #2a2118; font-size: 8px; }
+.setup-skill-btn { cursor: pointer; }
+.setup-skill-btn:hover { border-color: #a98458; background: #fff2df; }
+.setup-skill.is-active {
+  background: #f2b441;
+  border-color: #2a2118;
+  color: #2a2118;
+  box-shadow: 0 1px 0 #b98a2f;
+}
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 900px) {
   .setup-grid-2 { grid-template-columns: minmax(0, 1fr); }
@@ -516,6 +626,8 @@
   .setup-open { flex: 1 1 130px; }
 }
 @media (max-width: 620px) {
+  .setup-tree { grid-template-columns: minmax(0, 1fr); }
+  .setup-tree-row { margin-left: 0; }
   .setup-tabs { flex-wrap: wrap; overflow-x: visible; }
   .setup-head { padding: 9px 9px; }
   .setup-head-line h2 { font-size: 19px; }

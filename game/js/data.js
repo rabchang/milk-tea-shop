@@ -308,7 +308,9 @@
     { id: 'pack_yidiandian', branch: 'menu', name: '1点点经典', cost: 750, prereq: ['milk_plant', 'foam_tech', 'topping_classic', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['four_marquise', 'icecream_blacktea', 'ovaltine', 'caramel_milk', 'lemon_tea'], flags: [] } },
     { id: 'pack_chagee', branch: 'menu', name: '霸王茶姬进阶', cost: 850, prereq: ['tea_special', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['osmanthus_oolong', 'peach_oolong', 'white_fog', 'green_guanyin', 'magnolia'], flags: [] } },
     { id: 'pack_original', branch: 'menu', name: '本店特调', cost: 1200, prereq: ['tea_special', 'milk_plant', 'foam_tech', 'topping_craft', 'fruit_premium', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['matcha_snow', 'coconut_taro', 'oat_oolong', 'jelly_milk', 'mochi_redbean', 'fermented_osmanthus'], flags: [] } },
-    { id: 'permit_staff', branch: 'business', name: '招聘许可', cost: 500, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['staffHiring'] } },
+    { id: 'permit_staff', branch: 'business', name: '招聘许可', cost: 500, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['staffHiring'], staffSlots: 0 } },
+    { id: 'staff_cap1', branch: 'business', name: '扩招许可', cost: 700, prereq: ['permit_staff'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap1'], staffSlots: 2 } },
+    { id: 'staff_cap2', branch: 'business', name: '员工宿舍', cost: 1100, prereq: ['staff_cap1'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap2'], staffSlots: 2 } },
     { id: 'platform_blue', branch: 'business', name: '小蓝外卖', cost: 900, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['platformBlue'] } },
     { id: 'platform_yellow', branch: 'business', name: '小黄外卖', cost: 1400, prereq: ['platform_blue'], unlocks: { ingredients: [], drinks: [], flags: ['platformYellow'] } }
   ];
@@ -560,7 +562,7 @@
     nodes: [],
     equipment: { brew: 0, pearl: 0, foam: 0, sealer: 0, fridge: 0, station: 0, bag: 0 },
     menu: ['grape', 'strawberry', 'boba', 'boya'].map(initialMenuEntry),
-    flags: { tutorialDone: false, endingSeen: false, staffHiring: false, platformBlue: false, platformYellow: false },
+    flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
     staff: { max: 6, roster: [], candidates: [], lastRefreshDay: 0 },
     platforms: { blue: { enabled: false, rating: 5.0 }, yellow: { enabled: false, rating: 5.0 } },
     settings: { sound: true, motion: true }

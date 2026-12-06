@@ -11,6 +11,7 @@
   let lastSave = 0;
   let helpWasRunning = false;
   let timer = null;
+  let lastRouteKey = '';
 
   function core() { return window.MT && window.MT.Core; }
   function shell() { return window.MT && window.MT.UI && window.MT.UI.Shell; }
@@ -48,6 +49,12 @@
   function renderActive() {
     if (!state) return;
     const phase = state.phase;
+    const routeKey = phase + ':' + state.day;
+    if (routeKey !== lastRouteKey) {
+      lastRouteKey = routeKey;
+      const body = $('#work-body');
+      if (body) body.scrollTop = 0;
+    }
     try {
       if (phase === 'prep') {
         const setup = window.MT.UI.Setup;

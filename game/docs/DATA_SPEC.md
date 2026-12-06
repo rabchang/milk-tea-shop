@@ -8,7 +8,7 @@
 {
   INGREDIENTS,          // 41
   DRINKS,               // 30
-  RESEARCH,             // 20 nodes
+  RESEARCH,             // 22 nodes
   EQUIPMENT,            // 7 lines x 3 levels
   STAFF_ROLES,          // 5
   CAMPAIGNS,            // 5 templates
@@ -142,6 +142,8 @@
 | pack_chagee | menu | 霸王茶姬进阶 | 850 | [tea_special,syrup_flavor] | osmanthus_oolong, peach_oolong, white_fog, green_guanyin, magnolia |
 | pack_original | menu | 本店特调 | 1200 | [tea_special,milk_plant,foam_tech,topping_craft,fruit_premium,syrup_flavor] | matcha_snow, coconut_taro, oat_oolong, jelly_milk, mochi_redbean, fermented_osmanthus |
 | permit_staff | business | 招聘许可 | 500 | [] | flags: staffHiring |
+| staff_cap1 | business | 扩招许可 | 700 | [permit_staff] | flags: staffCap1；员工上限 +2 |
+| staff_cap2 | business | 员工宿舍 | 1100 | [staff_cap1] | flags: staffCap2；员工上限 +2 |
 | platform_blue | business | 小蓝外卖 | 900 | [] | flags: platformBlue |
 | platform_yellow | business | 小黄外卖 | 1400 | [platform_blue] | flags: platformYellow |
 

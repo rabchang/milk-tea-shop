@@ -32,6 +32,15 @@
   const STATION_LABEL = { none: '未排班', prep: '备料台', maker: '制作台', packer: '打包台', rider: '外送', manager: '管理岗' };
   const STAFF_STATUS_LABEL = { idle: '待命', working: '忙碌', break: '休息' };
   const REASON_LABEL = { tea: '茶底', milk: '奶基', foam: '奶盖', fruit: '水果', toppings: '小料', syrup: '糖浆', size: '杯型', sugar: '糖度', ice: '冰量' };
+  const ROLE_SHORT = { prep: '备料', maker: '制茶', packer: '打包', rider: '外送', manager: '管理' };
+  const SEQ_LABEL = { tea: '茶底', milk: '奶基', foam: '奶盖', fruit: '水果', toppings: '小料', syrup: '糖浆' };
+  const PREP_STATIONS = [
+    { id: 'tea', name: '茶炉', glyph: '茶' },
+    { id: 'pearl', name: '珍珠锅', glyph: '珠' },
+    { id: 'steam', name: '蒸锅', glyph: '蒸' },
+    { id: 'fruit', name: '水果台', glyph: '果' },
+    { id: 'foam', name: '奶盖台', glyph: '盖' }
+  ];
 
   // 手工台配方比对项（key / 显示名）
   const CUP_CHECKS = [
@@ -67,8 +76,12 @@
     selectedOrderId: null,   // 手工台正在做的订单
     draftOrderId: null,      // 草稿属于哪个订单
     draft: null,             // 手工杯草稿
+    sequence: [],            // 手工制作顺序
     tab: 'all',              // 流水线筛选
-    result: null             // 上一次出杯结果卡
+    result: null,            // 上一次出杯结果卡
+    prepOpen: false,         // 营业中备料面板
+    prepStation: 'tea',      // 当前备料工位
+    prepBatches: {}          // ingredientId -> 1..3
   };
 
   // ---------------------------------------------------------------
@@ -214,8 +227,76 @@
       fruit: draft.fruit,
       foam: draft.foam,
       topping: draft.toppings.indexOf('boba') >= 0 ? 'boba' : (draft.toppings[0] || null),
-      toppings: draft.toppings.slice()
+      toppings: draft.toppings.slice(),
+      syrup: draft.syrup.slice()
     };
+  }
+
+  function recommendedSequence(target) {
+    const parts = [];
+    if (target && target.tea) parts.push('tea');
+    if (target && target.milk) parts.push('milk');
+    if (target && target.foam) parts.push('foam');
+    if (target && target.fruit) parts.push('fruit');
+    if (target && asArr(target.toppings).length) parts.push('toppings');
+    if (target && asArr(target.syrup).length) parts.push('syrup');
+    return parts;
+  }
+  function sequenceMatches(target, sequence) {
+    const rec = recommendedSequence(target);
+    const actual = asArr(sequence).filter(p => rec.indexOf(p) >= 0);
+    if (!actual.length) return true;
+    return actual.length === rec.length && actual.every((p, i) => p === rec[i]);
+  }
+  function orderCupSvg(order, size) {
+    if (!order) return '';
+    const a = art();
+    if (!a || typeof a.cup !== 'function') return '';
+    return a.cup(order.cup || order.targetCup, size || 48);
+  }
+  function stageFlowHtml(order) {
+    if (!order) return '';
+    const steps = order.type === 'delivery'
+      ? ['接单', '制作', '打包', '配送', '完成']
+      : ['接单', '制作', '出杯', '完成'];
+    let index = 0;
+    if (order.status === 'making' || order.status === 'ready') index = 1;
+    else if (order.status === 'packing') index = 2;
+    else if (order.status === 'delivering') index = 3;
+    else if (order.status === 'done') index = steps.length - 1;
+    else if (order.status === 'lost') index = -1;
+    return '<div class="svc-flow' + (order.status === 'lost' ? ' is-lost' : '') + '">' +
+      steps.map((step, i) => '<span class="' + (i < index ? 'is-done' : i === index ? 'is-now' : '') + '">' + esc(step) + '</span>').join('<i>→</i>') +
+    '</div>';
+  }
+  function pipelineStripHtml(state) {
+    const tasks = (state.prepTasks || []).length;
+    const prepStaff = (state.staff.roster || []).filter(s => s.station === 'prep');
+    const makers = (state.staff.roster || []).filter(s => s.station === 'maker');
+    const packers = (state.staff.roster || []).filter(s => s.station === 'packer');
+    const riders = (state.staff.roster || []).filter(s => s.station === 'rider');
+    const making = (state.orders || []).filter(o => o.status === 'making' || o.status === 'ready').length;
+    const packing = (state.orders || []).filter(o => o.status === 'packing').length;
+    const delivering = (state.orders || []).filter(o => o.status === 'delivering').length;
+    const queued = (state.orders || []).filter(o => o.status === 'queued').length;
+    const node = (id, label, icon, count, staffCount, active) =>
+      '<button type="button" class="svc-line-node' + (active ? ' is-active' : '') + '" data-act="' + (id === 'prep' ? 'open-prep' : 'tab') + '"' +
+        (id === 'prep' ? '' : ' data-tab="' + id + '"') + '>' +
+        '<span class="svc-line-icon">' + icon + '</span>' +
+        '<span class="svc-line-copy"><b>' + label + '</b><em>' + count + (staffCount ? ' · ' + staffCount + ' 人' : '') + '</em></span>' +
+      '</button>';
+    return '<section class="svc-line">' +
+      '<div class="svc-line-head"><span class="label">流水线</span><span class="hint">备料 → 制茶 → 打包 → 出杯 / 配送</span></div>' +
+      '<div class="svc-line-track">' +
+        node('prep', '备料间', '茶', tasks + ' 项', prepStaff.length, tasks > 0) +
+        '<i class="svc-line-arrow">→</i>' +
+        node('making', '制茶台', '杯', queued + ' 待 / ' + making + ' 做', makers.length, making > 0) +
+        '<i class="svc-line-arrow">→</i>' +
+        node('packing', '打包台', '袋', packing + ' 单', packers.length, packing > 0) +
+        '<i class="svc-line-arrow">→</i>' +
+        node('delivering', '出杯 / 配送', '骑', delivering + ' 单', riders.length, delivering > 0) +
+      '</div>' +
+    '</section>';
   }
   function valueText(key, value) {
     const L = meta().labels || {};
@@ -386,6 +467,7 @@
       rewards.push('<span>+' + esc(fmtMoney(r.price)) + '</span>');
       if (Number(review.tips) > 0) rewards.push('<span>小费 +' + esc(fmtMoney(review.tips)) + '</span>');
       if (review.score != null) rewards.push('<span>评分 ' + esc(review.score) + ' / 100</span>');
+      if (review.sequenceScore) rewards.push('<span>顺序 +' + esc(review.sequenceScore) + '</span>');
     }
     const title = r.pendingDelivery ? '外卖已出杯' : (ratingText || '出杯完成');
     const score = r.pendingDelivery ? '→' : (review ? Number(review.rating || 0).toFixed(1) : '✓');
@@ -513,8 +595,9 @@
     const timer = order.type === 'walkin'
       ? '<div class="svc-timer-row">' + patienceBarHtml(order) + '</div>'
       : '<div class="svc-timer-row">' + deadlineHtml(state, order) + '</div>';
-    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + '">' +
+    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + (customer.vip ? ' is-vip' : '') + '">' +
       '<div class="ticket-top">' +
+        '<div class="svc-order-cup">' + orderCupSvg(order, 52) + '</div>' +
         '<div class="svc-order-main">' +
           '<div class="ticket-name"><h2>' + esc(drink) + '</h2>' + vip + '</div>' +
           '<div class="ticket-sub">' + esc(customer.name || '顾客') + ' · 单号 ' + esc(order.id) + '</div>' +
@@ -522,6 +605,7 @@
         '<div class="ticket-price"><b>' + esc(fmtMoney(order.price)) + '</b><span>' + esc(order.createdAt != null ? timeText(order.createdAt) : '') + ' 下单</span></div>' +
       '</div>' +
       '<div class="svc-order-badges">' + badges.join('') + '</div>' +
+      stageFlowHtml(order) +
       timer +
       '<div class="recipe-line svc-order-recipe">' + esc(cupSummary(order.targetCup)) + '</div>' +
       (foot ? '<div class="svc-order-foot">' + foot + '</div>' : '') +
@@ -541,8 +625,7 @@
     ];
     ['tea', 'milk', 'foam', 'fruit'].forEach(function (k) {
       if (target[k]) chips.push((L.CATEGORY && L.CATEGORY[k] ? L.CATEGORY[k] : k) + ' <b>' + esc(ingredientName(target[k])) + '</b>');
-    });
-    asArr(target.toppings).forEach(function (id) { chips.push('小料 <b>' + esc(ingredientName(id)) + '</b>'); });
+    });    asArr(target.toppings).forEach(function (id) { chips.push('小料 <b>' + esc(ingredientName(id)) + '</b>'); });
     asArr(target.syrup).forEach(function (id) { chips.push('糖浆 <b>' + esc(ingredientName(id)) + '</b>'); });
     return chips.map(function (c) { return '<span class="req-chip">' + c + '</span>'; }).join('');
   }
@@ -589,6 +672,43 @@
       return optionButton(part, v, valueLabel(v), { active: String(activeValue) === String(v) });
     }).join('');
     return '<div class="group-row"><span class="group-label">' + esc(label) + '</span><div class="opt-row">' + buttons + '</div></div>';
+  }
+
+  function sequenceHtml(order, draft) {
+    const target = order.targetCup || {};
+    const rec = recommendedSequence(target);
+    if (!ui.sequence || !ui.sequence.length || ui.sequence.some(p => rec.indexOf(p) < 0) || ui.sequence.length !== rec.length) {
+      ui.sequence = rec.slice();
+    }
+    const standard = sequenceMatches(target, ui.sequence);
+    const done = ui.sequence.filter(part => {
+      const v = draft[part];
+      return Array.isArray(v) ? v.filter(Boolean).length > 0 : !!v;
+    }).length;
+    const steps = ui.sequence.map((part, i) => {
+      const v = draft[part];
+      const filled = Array.isArray(v) ? v.filter(Boolean).length > 0 : !!v;
+      const label = part === 'toppings' || part === 'syrup' ? valueText(part, v) : (v ? ingredientName(v) : '待选');
+      return '<div class="svc-seq-step' + (filled ? ' is-done' : '') + '">' +
+        '<span class="svc-seq-num">' + (i + 1) + '</span>' +
+        '<b>' + esc(SEQ_LABEL[part] || part) + '</b>' +
+        '<span class="svc-seq-value">' + esc(label) + '</span>' +
+        '<span class="svc-seq-arrows">' +
+          '<button type="button" data-act="seq-move" data-index="' + i + '" data-dir="-1" aria-label="上移" ' + (i === 0 ? 'disabled' : '') + '>↑</button>' +
+          '<button type="button" data-act="seq-move" data-index="' + i + '" data-dir="1" aria-label="下移" ' + (i === ui.sequence.length - 1 ? 'disabled' : '') + '>↓</button>' +
+        '</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="svc-sequence">' +
+      '<div class="svc-seq-head"><span class="label">制作顺序</span>' +
+        '<span class="svc-seq-tag' + (standard ? ' is-standard' : '') + '">' + (standard ? '标准顺序' : '自定义顺序') + '</span>' +
+        '<button type="button" class="btn btn-sm" data-act="seq-reset">按标准顺序</button></div>' +
+      '<div class="svc-seq-steps">' + steps +
+        '<div class="svc-seq-step is-seal"><span class="svc-seq-num">' + (ui.sequence.length + 1) + '</span><b>封杯</b><span class="svc-seq-value">最后一步</span></div>' +
+      '</div>' +
+      '<div class="svc-seq-progress"><i style="width:' + (ui.sequence.length ? Math.round(done / ui.sequence.length * 100) : 0) + '%"></i></div>' +
+      '<p class="svc-seq-note">顺序影响杯底层次；按标准顺序出杯更稳。</p>' +
+    '</div>';
   }
 
   function manualHtml(state) {
@@ -646,6 +766,7 @@
         '<button class="btn btn-sm" type="button" data-act="discard" data-focus="discard-top">倒掉重做</button>' +
         '<button class="btn btn-primary" type="button" data-act="serve" data-focus="serve-top">出杯 →</button>' +
       '</div>' +
+      sequenceHtml(order, draft) +
       '<div class="station">' +
         '<div class="station-top">' +
           '<div class="cup-build svc-cup-build">' + cup + '</div>' +
@@ -682,6 +803,7 @@
     const status = STATUS_LABEL[order.status] || order.status;
     const rider = order.riderName || (order.riderId === 'platform' ? '平台骑手' : '待分配骑手');
     return '<div class="svc-delivery' + (order.late ? ' is-late' : '') + '">' +
+      '<span class="svc-delivery-cup">' + orderCupSvg(order, 34) + '</span>' +
       '<span class="svc-delivery-name">' + esc(drinkName(order.drinkId)) + '</span>' +
       '<span class="svc-delivery-meta">' + esc(order.platform === 'blue' ? '小蓝' : order.platform === 'yellow' ? '小黄' : '外卖') + ' · ' + esc(status) + ' · ' + esc(rider) + '</span>' +
       (left != null ? '<span class="svc-delivery-time' + (order.late ? ' is-low' : '') + '">' + (order.late ? '已超时' : '剩 ' + Math.max(0, left) + ' 分') + '</span>' : '') +
@@ -706,9 +828,9 @@
     active.sort(function (a, b) { return (Number(a.deadline) || 0) - (Number(b.deadline) || 0); });
     const lateCount = active.filter(function (o) { return o.late; }).length;
     const roster = (state.staff && state.staff.roster) || [];
-    const staffRows = roster.filter(function (s) { return s.role === 'packer' || s.role === 'rider'; }).map(function (s) {
-      return '<span class="svc-staff-mini">' + esc(roleName(s.role)) + ' ' + esc(s.name) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
-        (s.role === 'rider' ? ' · 体力 ' + Math.round(s.stamina) : '') + '</span>';
+    const staffRows = roster.filter(function (s) { return s.station === 'packer' || s.station === 'rider'; }).map(function (s) {
+      return '<span class="svc-staff-mini">' + esc(STATION_LABEL[s.station] || s.station) + ' ' + esc(s.name) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
+        (s.station === 'rider' ? ' · 体力 ' + Math.round(s.stamina) : '') + '</span>';
     }).join('');
     return '<section class="card svc-card">' +
       '<div class="card-head"><div><span class="label">外卖板</span></div>' +
@@ -725,6 +847,64 @@
   // ---------------------------------------------------------------
   // 员工
   // ---------------------------------------------------------------
+  function prepPanelHtml(state) {
+    const C = core();
+    const station = ui.prepStation || 'tea';
+    const stationDef = PREP_STATIONS.find(s => s.id === station) || PREP_STATIONS[0];
+    const tasks = (state.prepTasks || []).filter(t => t.station === station);
+    const ings = meta().ingsList.filter(i => i && !i.pantry && Number(i.prepMin) > 0 &&
+      C && typeof C.prepStationFor === 'function' && C.prepStationFor(i.id) === station &&
+      (state.research.ingredients || []).indexOf(i.id) >= 0);
+    const prepStaff = (state.staff.roster || []).filter(s => s.station === 'prep');
+    const taskHtml = tasks.length
+      ? tasks.map(t => {
+        const pct = C && C.prepTaskProgress ? Math.round(C.prepTaskProgress(state, t) * 100) : 0;
+        const status = C && C.prepTaskStatus ? C.prepTaskStatus(state, t) : 'brewing';
+        const label = status === 'perfect' ? '正好起锅' : status === 'good' ? '可以起锅' : status === 'late' ? '快起锅' : '煮制中';
+        return '<div class="svc-prep-task">' +
+          '<div class="ui-spread"><b>' + esc(ingredientName(t.ingredientId)) + ' · ' + t.batches + ' 批</b>' +
+            '<span class="chip">' + label + '</span></div>' +
+          '<div class="svc-prep-bar"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
+          '<div class="ui-spread"><span class="hint">还剩 ' + Math.max(0, Math.ceil((t.readyAt || 0) - state.clock.minute)) + ' 分钟</span>' +
+            '<button type="button" class="btn btn-sm btn-primary" data-act="collect-prep" data-id="' + esc(t.id) + '">起锅收取</button></div>' +
+        '</div>';
+      }).join('')
+      : '<div class="empty-hint">这个工位暂时空闲。</div>';
+    const ingHtml = ings.length
+      ? ings.map(i => {
+        const b = clampNum(ui.prepBatches[i.id] || 1, 1, 3);
+        const stock = C && C.availableServings ? C.availableServings(state, i.id) : 0;
+        return '<div class="svc-prep-ing">' +
+          '<div class="svc-prep-ing-main"><b>' + esc(i.name) + '</b>' +
+            '<span>' + fmtMoney(i.cost * i.yield * b) + ' · ' + i.prepMin + ' 分钟 · 出 ' + i.yield * b + ' 份</span></div>' +
+          '<div class="svc-prep-ing-actions">' +
+            '<span class="hint">库存 ' + stock + '</span>' +
+            '<button type="button" class="svc-mini-step" data-act="prep-batch" data-id="' + esc(i.id) + '" data-dir="-1">−</button>' +
+            '<b class="svc-prep-batches">' + b + '</b>' +
+            '<button type="button" class="svc-mini-step" data-act="prep-batch" data-id="' + esc(i.id) + '" data-dir="1">+</button>' +
+            '<button type="button" class="btn btn-sm btn-primary" data-act="start-prep" data-id="' + esc(i.id) + '">开工</button>' +
+          '</div>' +
+        '</div>';
+      }).join('')
+      : '<div class="empty-hint">这个工位还没有解锁的原料。</div>';
+    return '<div class="svc-prep-mask">' +
+      '<section class="svc-prep-panel" role="dialog" aria-modal="true" aria-label="营业中备料">' +
+        '<header class="svc-prep-head"><div><p class="eyebrow">BACK OF HOUSE</p><h2>备料间</h2>' +
+          '<span>营业中补料，客人还在等。</span></div>' +
+          '<button class="icon-btn" type="button" data-act="close-prep" aria-label="关闭备料">✕</button></header>' +
+        '<div class="svc-prep-tabs">' + PREP_STATIONS.map(s =>
+          '<button type="button" class="svc-prep-tab' + (s.id === station ? ' is-active' : '') + '" data-act="prep-station" data-station="' + s.id + '">' +
+            '<span>' + s.glyph + '</span>' + s.name + '</button>'
+        ).join('') + '</div>' +
+        '<div class="svc-prep-body">' +
+          '<div class="svc-prep-task-col"><div class="svc-prep-col-title">' + stationDef.name + ' · 进行中' +
+            (prepStaff.length ? '<em>备料店员 ' + prepStaff.length + ' 人</em>' : '') + '</div>' + taskHtml + '</div>' +
+          '<div class="svc-prep-ing-col"><div class="svc-prep-col-title">可备原料</div>' + ingHtml + '</div>' +
+        '</div>' +
+      '</section>' +
+    '</div>';
+  }
+
   function staffPanelHtml(state) {
     const C = core();
     const roster = (state.staff && state.staff.roster) || [];
@@ -742,16 +922,20 @@
     const cards = roster.map(function (s) {
       const making = ordersOf(state).filter(function (o) { return o.staffId === s.id && o.status === 'making'; }).length;
       const stamina = clampNum(Number(s.stamina) || 0, 0, 100);
-      const cls = stamina <= 25 ? ' is-low' : stamina <= 55 ? ' is-mid' : '';
+      const skills = s.skills || {};
+      const skillLine = ['maker', 'packer', 'prep', 'rider', 'manager']
+        .map(role => '<span>' + esc(ROLE_SHORT[role] || role) + ' <b>' + clampNum(Number(skills[role]) || (s.role === role ? s.accuracy : 1), 1, 5) + '</b></span>')
+        .join('');
       return '<div class="svc-staff-card">' +
         '<div class="svc-staff-name"><b>' + esc(s.name) + '</b><span class="chip">' + esc(roleName(s.role)) + '</span></div>' +
         '<div class="svc-staff-meta">' + esc(STATION_LABEL[s.station] || s.station) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
-          ' · 速度 ' + esc(s.speed) + ' · 准确 ' + esc(s.accuracy) + (making ? ' · 在制 ' + making + ' 单' : '') + '</div>' +
+          (making ? ' · 在制 ' + making + ' 单' : '') + '</div>' +
+        '<div class="svc-staff-skills">' + skillLine + '</div>' +
         '<div class="svc-stamina"><span class="xp-bar"><i style="width:' + stamina + '%"></i></span><em>体力 ' + Math.round(stamina) + '</em></div>' +
       '</div>';
     }).join('');
     return '<section class="card svc-card">' + head + '<div class="svc-staff">' + cards + '</div>' +
-      '<p class="svc-note">店员能接单，忙不过来就亲手做。</p>' +
+      '<p class="svc-note">店员可以身兼数职，熟练度不同。</p>' +
     '</section>';
   }
 
@@ -766,9 +950,11 @@
     return '<div class="svc">' +
       statusBarHtml(state) +
       resultHtml(state) +
+      pipelineStripHtml(state) +
       (ui.selectedOrderId ? manualHtml(state) : ordersHtml(state)) +
       deliveryBoardHtml(state) +
       staffPanelHtml(state) +
+      (ui.prepOpen ? prepPanelHtml(state) : '') +
     '</div>';
   }
 
@@ -805,7 +991,9 @@
       ui.selectedOrderId = null;
       ui.draft = null;
       ui.draftOrderId = null;
+      ui.sequence = [];
     }
+    if (state.phase !== 'service') ui.prepOpen = false;
     // 指针按下时不要替换 DOM，避免按钮在 mousedown 与 click 之间被重建而丢点击。
     if (pointerDown) return;
 
@@ -837,11 +1025,13 @@
     if (ui.draftOrderId !== id || !ui.draft) {
       ui.draft = blankDraft();
       ui.draftOrderId = id;
+      ui.sequence = recommendedSequence(order.targetCup);
     }
     ui.selectedOrderId = id;
     ui.result = null;
     refreshSelf();
     scrollWorkTop();
+    setTimeout(scrollWorkTop, 40);
   }
 
   function pick(part, value) {
@@ -887,7 +1077,8 @@
     const cup = {
       size: draft.size, sugar: draft.sugar, ice: draft.ice,
       tea: draft.tea, milk: draft.milk, foam: draft.foam, fruit: draft.fruit,
-      toppings: draft.toppings.slice(), syrup: draft.syrup.slice(), extraTopping: null
+      toppings: draft.toppings.slice(), syrup: draft.syrup.slice(), extraTopping: null,
+      sequence: ui.sequence.slice()
     };
     let res;
     try {
@@ -915,6 +1106,7 @@
     ui.selectedOrderId = null;
     ui.draft = null;
     ui.draftOrderId = null;
+    ui.sequence = [];
     let msg;
     if (res.pendingDelivery) {
       msg = '已出杯，等待打包与骑手配送';
@@ -955,7 +1147,41 @@
     try { res = C.discardCup(state, cup); } catch (err) { console.error(err); res = { ok: false, reason: err.message || String(err) }; }
     if (!res || !res.ok) { toast('倒掉失败：' + ((res && res.reason) || '未知原因')); return; }
     ui.draft = blankDraft();
+    ui.sequence = [];
     afterChange('倒掉一杯，记作今日废料。');
+  }
+
+  function openPrep() {
+    const state = stateNow();
+    if (!state || state.phase !== 'service') { toast('还没开门。'); return; }
+    ui.prepOpen = true;
+    refreshSelf();
+  }
+  function closePrep() {
+    ui.prepOpen = false;
+    refreshSelf();
+  }
+  function startServicePrep(id) {
+    const state = stateNow();
+    const C = core();
+    if (!state || !C || typeof C.startPrepTask !== 'function') return;
+    const station = ui.prepStation || 'tea';
+    const batches = clampNum(ui.prepBatches[id] || 1, 1, 3);
+    let res;
+    try { res = C.startPrepTask(state, { station, ingredientId: id, batches }); }
+    catch (err) { console.error(err); res = { ok: false, reason: err.message || String(err) }; }
+    if (!res || !res.ok) { toast(res && res.reason ? res.reason : '开不了工'); return; }
+    afterChange('后厨开工：' + ingredientName(id) + ' · ' + batches + ' 批');
+  }
+  function collectServicePrep(id) {
+    const state = stateNow();
+    const C = core();
+    if (!state || !C || typeof C.collectPrepTask !== 'function') return;
+    let res;
+    try { res = C.collectPrepTask(state, id); }
+    catch (err) { console.error(err); res = { ok: false, reason: err.message || String(err) }; }
+    if (!res || !res.ok) { toast(res && res.reason ? res.reason : '还起不了锅'); return; }
+    afterChange('起锅：' + ingredientName(res.batch.ingredientId) + ' · 品质 ' + res.quality);
   }
 
   function togglePause() {
@@ -974,13 +1200,43 @@
     const act = btn.getAttribute('data-act');
     try {
       if (act === 'order') { selectOrder(btn.getAttribute('data-order-id')); return; }
-      if (act === 'back') { ui.selectedOrderId = null; refreshSelf(); return; }
+      if (act === 'back') { ui.selectedOrderId = null; ui.sequence = []; refreshSelf(); return; }
       if (act === 'tab') { ui.tab = btn.getAttribute('data-tab') || 'all'; refreshSelf(); return; }
       if (act === 'pick') { pick(btn.getAttribute('data-part'), btn.getAttribute('data-value')); return; }
       if (act === 'serve') { serve(); return; }
       if (act === 'discard') { discardDraft(); return; }
       if (act === 'dismiss-result') { ui.result = null; refreshSelf(); return; }
       if (act === 'pause' || act === 'resume') { togglePause(); return; }
+      if (act === 'open-prep') { openPrep(); return; }
+      if (act === 'close-prep') { closePrep(); return; }
+      if (act === 'prep-station') { ui.prepStation = btn.getAttribute('data-station') || 'tea'; refreshSelf(); return; }
+      if (act === 'prep-batch') {
+        const id = btn.getAttribute('data-id');
+        ui.prepBatches[id] = clampNum((ui.prepBatches[id] || 1) + Number(btn.getAttribute('data-dir') || 0), 1, 3);
+        refreshSelf();
+        return;
+      }
+      if (act === 'start-prep') { startServicePrep(btn.getAttribute('data-id')); return; }
+      if (act === 'collect-prep') { collectServicePrep(btn.getAttribute('data-id')); return; }
+      if (act === 'seq-move') {
+        const state = stateNow();
+        const order = state && ui.selectedOrderId ? orderById(state, ui.selectedOrderId) : null;
+        const index = Number(btn.getAttribute('data-index'));
+        const dir = Number(btn.getAttribute('data-dir'));
+        if (order && ui.sequence[index + dir] && ui.sequence[index] != null) {
+          const tmp = ui.sequence[index];
+          ui.sequence[index] = ui.sequence[index + dir];
+          ui.sequence[index + dir] = tmp;
+          refreshSelf();
+        }
+        return;
+      }
+      if (act === 'seq-reset') {
+        const state = stateNow();
+        const order = state && ui.selectedOrderId ? orderById(state, ui.selectedOrderId) : null;
+        if (order) { ui.sequence = recommendedSequence(order.targetCup); refreshSelf(); }
+        return;
+      }
     } catch (err) {
       console.error(err);
       toast('操作失败：' + (err && err.message ? err.message : err));

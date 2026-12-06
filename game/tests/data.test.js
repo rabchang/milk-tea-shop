@@ -68,10 +68,10 @@ test('UMD：浏览器沙箱下挂到 window.MT.Data', () => {
   assert.equal(typeof fakeWindow.MT.Data.tagName, 'function');
 });
 
-test('数量：41 原料 / 30 饮品 / 20 研发 / 7 设备线 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
+test('数量：41 原料 / 30 饮品 / 22 研发 / 7 设备线 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
   assert.equal(Data.INGREDIENTS.length, 41);
   assert.equal(Data.DRINKS.length, 30);
-  assert.equal(Data.RESEARCH.length, 20);
+  assert.equal(Data.RESEARCH.length, 22);
   assert.equal(Data.EQUIPMENT.length, 7);
   assert.equal(Data.STAFF_ROLES.length, 5);
   assert.equal(Data.CAMPAIGNS.length, 5);
@@ -183,7 +183,7 @@ test('RESEARCH 字段、前置 DAG 无环、解锁引用与全覆盖', () => {
   const expectedNodes = new Set(['tea_adv', 'tea_special', 'milk_dairy', 'milk_plant', 'foam_tech',
     'topping_classic', 'topping_craft', 'fruit_tropical', 'fruit_premium', 'syrup_flavor',
     'pack_heytea1', 'pack_heytea2', 'pack_nayuki1', 'pack_nayuki2', 'pack_yidiandian',
-    'pack_chagee', 'pack_original', 'permit_staff', 'platform_blue', 'platform_yellow']);
+    'pack_chagee', 'pack_original', 'permit_staff', 'staff_cap1', 'staff_cap2', 'platform_blue', 'platform_yellow']);
   assert.deepEqual(new Set(Data.RESEARCH.map((node) => node.id)), expectedNodes);
 
   const unlockedIngredients = new Set();

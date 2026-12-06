@@ -29,12 +29,13 @@
     prep: '备料岗', maker: '制作岗', packer: '打包岗', rider: '外送岗', manager: '管理岗', none: '未排班'
   };
   const STAFF_CAP_STATIONS = ['prep', 'maker', 'packer', 'rider', 'manager'];
+  const STAFF_SKILL_LABEL = { prep: '备料', maker: '制茶', packer: '打包', rider: '外送', manager: '管理' };
 
   const CHANNEL_LABEL = { walkin: '堂食', delivery: '外卖', groupbuy: '团购' };
   const CHANNEL_GLYPH = { walkin: '店', delivery: '骑', groupbuy: '团' };
   const STATUS_LABEL = { idle: '空闲', working: '忙碌', break: '休息中' };
   const FLAG_LABEL = {
-    staffHiring: '招聘许可', platformBlue: '小蓝外卖', platformYellow: '小黄外卖',
+    staffHiring: '招聘许可', staffCap1: '扩招许可', staffCap2: '员工宿舍', platformBlue: '小蓝外卖', platformYellow: '小黄外卖',
     tutorialDone: '新手引导', endingSeen: '结局'
   };
 
@@ -242,6 +243,7 @@
       parts.push(d ? d.name : id);
     });
     (unlocks.flags || []).forEach(f => parts.push(FLAG_LABEL[f] || f));
+    if (num(unlocks.staffSlots, 0)) parts.push('员工上限 +' + num(unlocks.staffSlots, 0));
     return parts.length ? parts.join('、') : '—';
   }
 
@@ -884,19 +886,40 @@
   // ---------------------------------------------------------------
   // 研发 & 设备
   // ---------------------------------------------------------------
+  function researchDepth(nodeId, byIdMap, memo) {
+    if (memo.has(nodeId)) return memo.get(nodeId);
+    const node = byIdMap[nodeId];
+    if (!node || !node.prereq || !node.prereq.length) { memo.set(nodeId, 0); return 0; }
+    memo.set(nodeId, 0);
+    const depth = 1 + Math.max.apply(null, node.prereq.map(id => researchDepth(id, byIdMap, memo)));
+    memo.set(nodeId, depth);
+    return depth;
+  }
+
   function renderResearch(s) {
     const research = list('RESEARCH');
     const ownedSet = new Set((s.research && s.research.nodes) || []);
     const branchLabels = (data().LABELS || {}).BRANCH || {};
     const branches = ['ingredient', 'menu', 'business'];
+    const byIdMap = Object.fromEntries(research.map(n => [n.id, n]));
+    const memo = new Map();
+    const depths = Object.fromEntries(research.map(n => [n.id, researchDepth(n.id, byIdMap, memo)]));
     const sections = branches.map(branch => {
-      const nodes = research.filter(n => n.branch === branch);
+      const nodes = research.filter(n => n.branch === branch)
+        .sort((a, b) => (depths[a.id] - depths[b.id]) || (a.cost - b.cost));
       const ownedCount = nodes.filter(n => ownedSet.has(n.id)).length;
-      return '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">RESEARCH</p>' +
+      const rows = nodes.map(n => {
+        const depth = depths[n.id] || 0;
+        return '<div class="setup-tree-row" style="--depth:' + depth + '">' +
+          '<span class="setup-tree-depth">' + (depth + 1) + '</span>' +
+          renderResearchNode(s, n, ownedSet) +
+        '</div>';
+      }).join('');
+      return '<section class="setup-tree-branch" data-branch="' + esc(branch) + '">' +
+        '<header class="setup-tree-head"><div><p class="eyebrow">RESEARCH</p>' +
           '<h3>' + esc(branchLabels[branch] || branch) + '</h3></div>' +
-          '<span class="setup-badge">' + ownedCount + '/' + nodes.length + ' 已研发</span></header>' +
-        '<div class="setup-research-grid">' + nodes.map(n => renderResearchNode(s, n, ownedSet)).join('') + '</div>' +
+          '<span class="setup-badge">' + ownedCount + '/' + nodes.length + '</span></header>' +
+        '<div class="setup-tree-list">' + rows + '</div>' +
       '</section>';
     }).join('');
 
@@ -911,7 +934,7 @@
 
     return '<div class="setup-stack">' +
       '<div class="setup-callout">钱花在配方和设备上，店才会长得快。</div>' +
-      sections +
+      '<div class="setup-tree">' + sections + '</div>' +
       equipmentHTML +
     '</div>';
   }
@@ -1040,7 +1063,7 @@
 
     return '<div class="setup-stack">' +
       permitBanner +
-      '<div class="setup-callout">雇人省心，但每天都要开工资。</div>' +
+      '<div class="setup-callout">店员可以身兼数职，熟练度各不相同；点技能可换岗。</div>' +
       candidatesHTML +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">ROSTER</p><h3>花名册</h3></div>' +
@@ -1053,6 +1076,27 @@
         '<div class="setup-cap-grid">' + caps + '</div>' +
       '</section>' +
     '</div>';
+  }
+
+  function staffSkillOf(person, role) {
+    const v = person && person.skills && person.skills[role];
+    if (Number.isFinite(Number(v))) return clamp(Math.round(Number(v)), 1, 5);
+    if (person && person.role === role) return clamp(Math.round(num(person.accuracy, num(person.speed, 3))), 1, 5);
+    return 1;
+  }
+
+  function skillChipsHtml(person, interactive) {
+    return '<div class="setup-skill-row">' + STAFF_CAP_STATIONS.map(st => {
+      const val = staffSkillOf(person, st);
+      const active = person.station === st;
+      const label = STAFF_SKILL_LABEL[st] || st;
+      if (!interactive) {
+        return '<span class="setup-skill' + (active ? ' is-active' : '') + '">' + esc(label) + ' <b>' + val + '</b></span>';
+      }
+      return '<button type="button" class="setup-skill setup-skill-btn' + (active ? ' is-active' : '') + '"' +
+        ' data-act="assign-skill" data-id="' + esc(person.id) + '" data-station="' + esc(st) + '"' +
+        ' title="熟练度 ' + val + '/5">' + esc(label) + ' <b>' + val + '</b></button>';
+    }).join('') + '</div>';
   }
 
   function renderCandidate(s, c, index) {
@@ -1068,6 +1112,7 @@
       '<div class="setup-person-main">' +
         '<div class="setup-person-name"><b>' + esc(c.name) + '</b>' +
           '<span class="setup-role">' + esc(c.roleName || roleLabel(c.role)) + '</span></div>' +
+        skillChipsHtml(c, false) +
         '<div class="setup-person-stats">' +
           '<span>速度 ' + esc(num(c.speed, 0)) + '/5 ' + pipsHtml(c.speed, 5) + '</span>' +
           '<span>准确 ' + esc(num(c.accuracy, 0)) + '/5 ' + pipsHtml(c.accuracy, 5) + '</span>' +
@@ -1111,6 +1156,7 @@
           '<em>' + stamina + '</em></div>' +
         '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(person.wage) + '</span>' +
           '<span>工位：' + esc(stationLabel(station)) + '</span></div>' +
+        skillChipsHtml(person, true) +
       '</div>' +
       '<div class="setup-person-actions">' +
         assignmentButton +
@@ -1218,6 +1264,7 @@
       case 'refresh-candidates': doRefreshCandidates(s); return;
       case 'hire': doHire(s, ds); return;
       case 'assign-staff': doAssignStaff(s, ds); return;
+      case 'assign-skill': doAssignStaff(s, ds); return;
       case 'fire-staff': doFireStaff(s, ds); return;
       case 'toggle-platform': doTogglePlatform(s, ds); return;
       default: return;

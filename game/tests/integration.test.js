@@ -353,9 +353,11 @@ test('员工自动制作至少 1 单，工资在日结扣除，次日保留员�
   assert.ok(s.flags.staffHiring);
   assert.equal(maker.station, 'maker');
 
-  // 制茶师只能排制作岗
-  const wrongStation = Core.assignStaff(s, maker.id, 'packer');
-  assert.equal(wrongStation.ok, false);
+  // 店员可以身兼数职：同一人可以临时去打包岗，再回制作岗
+  const multiRole = Core.assignStaff(s, maker.id, 'packer');
+  assert.equal(multiRole.ok, true);
+  assert.equal(s.staff.roster.find(x => x.id === maker.id).station, 'packer');
+  assert.equal(Core.assignStaff(s, maker.id, 'maker').ok, true);
 
   prep(s, 'tea', 'four', 3);
   prep(s, 'tea', 'jasmine', 3);
