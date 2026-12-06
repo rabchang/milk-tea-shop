@@ -1,5 +1,9 @@
 node_modules/
 *.log
+
+# 本地素材，不入库
+demo/
+prototype/
 .DS_Store
 Thumbs.db
 .env
