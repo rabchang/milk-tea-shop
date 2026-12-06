@@ -118,6 +118,13 @@
     updateFlow(phase);
 
     if (world) {
+      const shopName = state.shopName || '半糖日常';
+      const brand = $('#brand-name');
+      if (brand) brand.textContent = shopName;
+      $$('.scene-shop-name').forEach(el => { el.textContent = shopName; });
+      const footer = $('#world-footer');
+      if (footer) footer.textContent = shopName + ' 2.0 · 街角小店，明天见。';
+      document.title = shopName + ' · 半糖日常 2.0';
       $('#hud-day').textContent = state.day;
       $('#hud-weather').textContent = weatherName(state.weatherId);
       $('#hud-cash').textContent = fmtMoney(state.cash);

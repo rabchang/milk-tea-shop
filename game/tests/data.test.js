@@ -64,14 +64,14 @@ test('UMD：浏览器沙箱下挂到 window.MT.Data', () => {
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox, { filename: 'data.js' });
   assert.ok(fakeWindow.MT && fakeWindow.MT.Data, 'window.MT.Data 未定义');
-  assert.equal(fakeWindow.MT.Data.DRINKS.length, 30);
+  assert.equal(fakeWindow.MT.Data.DRINKS.length, 105);
   assert.equal(typeof fakeWindow.MT.Data.tagName, 'function');
 });
 
-test('数量：41 原料 / 30 饮品 / 22 研发 / 7 设备线 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
+test('数量：41 原料 / 105 饮品 / 27 研发 / 7 设备线 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
   assert.equal(Data.INGREDIENTS.length, 41);
-  assert.equal(Data.DRINKS.length, 30);
-  assert.equal(Data.RESEARCH.length, 22);
+  assert.equal(Data.DRINKS.length, 105);
+  assert.equal(Data.RESEARCH.length, 27);
   assert.equal(Data.EQUIPMENT.length, 7);
   assert.equal(Data.STAFF_ROLES.length, 5);
   assert.equal(Data.CAMPAIGNS.length, 5);
@@ -183,7 +183,9 @@ test('RESEARCH 字段、前置 DAG 无环、解锁引用与全覆盖', () => {
   const expectedNodes = new Set(['tea_adv', 'tea_special', 'milk_dairy', 'milk_plant', 'foam_tech',
     'topping_classic', 'topping_craft', 'fruit_tropical', 'fruit_premium', 'syrup_flavor',
     'pack_heytea1', 'pack_heytea2', 'pack_nayuki1', 'pack_nayuki2', 'pack_yidiandian',
-    'pack_chagee', 'pack_original', 'permit_staff', 'staff_cap1', 'staff_cap2', 'platform_blue', 'platform_yellow']);
+    'pack_chagee', 'pack_original', 'pack_starbucks', 'pack_coco', 'pack_hushang',
+    'pack_mixue', 'pack_chabaidao',
+    'permit_staff', 'staff_cap1', 'staff_cap2', 'platform_blue', 'platform_yellow']);
   assert.deepEqual(new Set(Data.RESEARCH.map((node) => node.id)), expectedNodes);
 
   const unlockedIngredients = new Set();
@@ -283,8 +285,9 @@ test('INITIAL：4 款初始饮品、原料覆盖、菜单与初始状态', () =>
   Object.values(initial.equipment).forEach((level) => assert.equal(level, 0));
   assert.ok(Array.isArray(initial.staff.roster) && Array.isArray(initial.staff.candidates));
   assert.equal(initial.staff.max, 6);
-  assert.deepEqual(initial.platforms.blue, { enabled: false, rating: 5.0 });
-  assert.deepEqual(initial.platforms.yellow, { enabled: false, rating: 5.0 });
+  assert.deepEqual(initial.platforms.blue, { enabled: false, rating: 5.0, riderMode: 'platform' });
+  assert.deepEqual(initial.platforms.yellow, { enabled: false, rating: 5.0, riderMode: 'platform' });
+  assert.equal(initial.shopName, '半糖日常');
   assert.equal(initial.flags.staffHiring, false);
 });
 

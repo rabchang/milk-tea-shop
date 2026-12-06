@@ -683,6 +683,17 @@
 .svc-staff-skills { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
 .svc-staff-skills span { font-size: 8px; color: #755f49; background: #fff6e8; border: 1px solid #ead4bc; border-radius: 5px; padding: 1px 4px; }
 .svc-staff-skills b { color: var(--ink); }
+.svc-staff-xp { display: flex; flex-wrap: wrap; gap: 2px 6px; margin-top: 3px; font-size: 7.5px; color: #987d61; }
+.svc-staff-xp span { background: #f9efe1; border-radius: 4px; padding: 1px 4px; }
+.svc-close-btn { border-color: #d8a7ad; color: #8e3b4b; }
+.svc-close-confirm {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 7px 9px; border: 1.5px solid #e3b1b8; border-radius: 10px; background: #fff1f3;
+}
+.svc-close-confirm > div:first-child { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.svc-close-confirm b { font-size: 10px; color: #8e3b4b; }
+.svc-close-confirm span { font-size: 8px; color: #9b6b72; }
+.svc-close-confirm-actions { display: flex; gap: 4px; }
 .svc-delivery-cup { flex: 0 0 30px; width: 30px; height: 34px; display: grid; place-items: center; }
 .svc-delivery-cup svg { width: 26px; height: auto; }
 

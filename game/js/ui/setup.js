@@ -14,7 +14,8 @@
     { id: 'campaign', label: '团购活动' },
     { id: 'research', label: '研发设备' },
     { id: 'staff', label: '员工' },
-    { id: 'platform', label: '外卖' }
+    { id: 'platform', label: '外卖' },
+    { id: 'bank', label: '资金' }
   ];
 
   const PREP_STATIONS = [
@@ -238,10 +239,13 @@
       const i = ingDef(id);
       parts.push(i ? i.name : id);
     });
+    const drinkNames = [];
     (unlocks.drinks || []).forEach(id => {
       const d = drinkDef(id);
-      parts.push(d ? d.name : id);
+      drinkNames.push(d ? d.name : id);
     });
+    if (drinkNames.length > 4) parts.push(drinkNames.slice(0, 3).join('、') + ' 等 ' + drinkNames.length + ' 款');
+    else parts.push(...drinkNames);
     (unlocks.flags || []).forEach(f => parts.push(FLAG_LABEL[f] || f));
     if (num(unlocks.staffSlots, 0)) parts.push('员工上限 +' + num(unlocks.staffSlots, 0));
     return parts.length ? parts.join('、') : '—';
@@ -388,6 +392,7 @@
     else if (tabId === 'research') body = renderResearch(s, f);
     else if (tabId === 'staff') body = renderStaff(s, f);
     else if (tabId === 'platform') body = renderPlatform(s, f);
+    else if (tabId === 'bank') body = renderBank(s, f);
     else body = renderPrep(s, f);
     return '<div class="setup-shell">' + renderHead(s, f) + renderTabs(s) +
       '<div class="setup-body" role="tabpanel" aria-label="' + tabLabel(tabId) + '">' + body + '</div></div>';
@@ -422,6 +427,8 @@
           '<p class="eyebrow">DAY ' + esc(s.day) + ' · PREP · 开店准备</p>' +
           '<div class="setup-head-line">' +
             '<h2>第 ' + esc(s.day) + ' 天</h2>' +
+            '<button type="button" class="setup-shop-name" data-act="rename-shop" title="给这家店起个名字">' +
+              '<span>招牌</span><b>' + esc(s.shopName || '半糖日常') + '</b><i>改</i></button>' +
             '<span class="setup-weather">' + esc(weatherName) + (weatherMult !== 1 ? ' · 客流 ' + mult(weatherMult) : '') + '</span>' +
             (ev ? '<span class="setup-event" title="' + esc(ev.desc) + '">事件 · ' + esc(ev.name) + '</span>' : '') +
           '</div>' +
@@ -457,13 +464,15 @@
     const roster = (s.staff && s.staff.roster ? s.staff.roster : []).length;
     const maxStaff = num(s.staff && s.staff.max, 6);
     const platformsOn = PLATFORMS.filter(p => s.platforms && s.platforms[p.id] && s.platforms[p.id].enabled).length;
+    const debt = num(s.debt, 0);
     const badges = {
       prep: tasks ? String(tasks) : '',
       menu: String(activeCount),
       campaign: campaigns + '/2',
       research: owned + '/' + list('RESEARCH').length,
       staff: roster + '/' + maxStaff,
-      platform: platformsOn ? platformsOn + '/2' : ''
+      platform: platformsOn ? platformsOn + '/2' : '',
+      bank: debt > 0 ? '贷' : ''
     };
     const buttons = TABS.map(t => {
       const active = activeTab === t.id;
@@ -1147,6 +1156,13 @@
     const isPendingFire = pendingFireId === person.id;
     const targetStation = roleStation(person.role);
     const canAssign = targetStation && targetStation !== 'none';
+    const xpStations = (assigned.length ? assigned : [targetStation]).filter(Boolean);
+    const xpLine = xpStations.slice(0, 3).map(st => {
+      const p = core() && core().staffSkillProgress ? core().staffSkillProgress(person, st) : null;
+      if (!p) return '';
+      const nextText = p.next == null ? '满级' : p.xp + '/' + p.next;
+      return '<span>' + esc(STAFF_SKILL_LABEL[st] || st) + ' 经验 ' + nextText + '</span>';
+    }).join('');
     const assignmentButton = assigned.length === 0
       ? '<button type="button" class="btn btn-sm btn-primary" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
           ' data-station="' + esc(targetStation) + '"' + (canAssign ? '' : ' disabled') + '>上岗</button>'
@@ -1168,6 +1184,7 @@
         '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(person.wage) + '</span>' +
           '<span>工位：' + esc(staffStationsText(person)) + '</span></div>' +
         skillChipsHtml(person, true) +
+        (xpLine ? '<div class="setup-xp-row">' + xpLine + '</div>' : '') +
       '</div>' +
       '<div class="setup-person-actions">' +
         assignmentButton +
@@ -1180,14 +1197,63 @@
   // ---------------------------------------------------------------
   // 外卖平台
   // ---------------------------------------------------------------
+  function renderBank(s) {
+    const options = core().bankLoanOptions ? core().bankLoanOptions(s) : [];
+    const loans = (s.bank && s.bank.loans) ? s.bank.loans : [];
+    const outstanding = core().bankOutstanding ? core().bankOutstanding(s) : 0;
+    const credit = num((data().BALANCE || {}).bank && (data().BALANCE || {}).bank.creditLimit, 12000);
+    const loanRows = loans.length
+      ? loans.map(loan => '<div class="setup-loan-row">' +
+          '<div class="setup-loan-main"><b>' + esc(loan.name) + '</b>' +
+            '<span>本金 ' + coin(loan.amount) + ' · 到期第 ' + num(loan.dueDay, 0) + ' 天 · 应还 ' + coin(loan.total) + '</span></div>' +
+          (loan.overdue ? '<span class="setup-badge is-warn">已逾期</span>' : '') +
+          '<button type="button" class="btn btn-sm" data-act="repay-loan" data-id="' + esc(loan.id) + '">还清</button>' +
+        '</div>').join('')
+      : '<div class="empty-hint">没有未还贷款。</div>';
+    const offerRows = options.map(o => '<article class="setup-loan-offer' + (o.canTake ? '' : ' is-disabled') + '">' +
+      '<header><b>' + esc(o.name) + '</b><span>' + coin(o.amount) + '</span></header>' +
+      '<p>期限 ' + num(o.termDays, 0) + ' 天 · 费率 ' + pct(num(o.rate, 0)) + '</p>' +
+      '<div class="setup-loan-total"><span>到期应还</span><b>' + coin(o.total) + '</b></div>' +
+      '<div class="setup-loan-foot"><span>第 ' + num(o.dueDay, 0) + ' 天到期</span>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="take-loan" data-offer="' + esc(o.id) + '"' +
+          (o.canTake ? '' : ' disabled title="' + esc(o.reason) + '"') + '>借款</button></div>' +
+      (o.canTake ? '' : '<p class="setup-reason">' + esc(o.reason) + '</p>') +
+    '</article>').join('');
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout">银行看流水，也看负债。借来的钱能救急，到期要还。</div>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">BANK</p><h3>资金与授信</h3></div>' +
+          '<span class="setup-badge">' + (loans.length ? loans.length + ' 笔在贷' : '无贷款') + '</span></header>' +
+        '<div class="setup-bank-stats">' +
+          '<div class="setup-stat"><span>现金</span><b>' + coin(num(s.cash, 0)) + '</b></div>' +
+          '<div class="setup-stat"><span>总负债</span><b class="' + (num(s.debt, 0) > 0 ? 'is-warn' : '') + '">' + coin(num(s.debt, 0)) + '</b></div>' +
+          '<div class="setup-stat"><span>授信额度</span><b>' + coin(credit) + '</b></div>' +
+          '<div class="setup-stat"><span>已用额度</span><b>' + coin(outstanding) + '</b></div>' +
+        '</div>' +
+      '</section>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">CURRENT LOANS</p><h3>未还贷款</h3></div></header>' +
+        '<div class="setup-loan-list">' + loanRows + '</div>' +
+      '</section>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">LOAN OFFERS</p><h3>可借产品</h3></div>' +
+          '<span class="hint">到期日结算时自动扣款；不足则逾期计罚</span></header>' +
+        '<div class="setup-loan-offers">' + offerRows + '</div>' +
+      '</section>' +
+    '</div>';
+  }
+
   function renderPlatform(s, f) {
     const cfg = deliveryCfg();
     const flags = s.flags || {};
     const platformOrders = f.platformOrders || { blue: 0, yellow: 0 };
     const roster = (s.staff && s.staff.roster) || [];
-    const riders = roster.filter(x => x.role === 'rider' && x.station === 'rider');
+    const riders = roster.filter(x => {
+      const stations = Array.isArray(x.stations) && x.stations.length ? x.stations : [x.station];
+      return stations.includes('rider');
+    });
     const cards = PLATFORMS.map(p => {
-      const def = s.platforms && s.platforms[p.id] ? s.platforms[p.id] : { enabled: false, rating: 5 };
+      const def = s.platforms && s.platforms[p.id] ? s.platforms[p.id] : { enabled: false, rating: 5, riderMode: 'platform' };
       const enabled = !!def.enabled;
       const unlocked = !!flags[p.flag];
       const node = researchNodeDef(p.nodeId);
@@ -1199,6 +1265,8 @@
       const rating = num(def.rating, 5);
       const fee = num(cfg[p.feeKey], p.id === 'blue' ? 0.15 : 0.18);
       const orders = num(platformOrders[p.id], 0);
+      const mode = def.riderMode === 'self' ? 'self' : 'platform';
+      const riderFee = num(cfg.platformRiderFee, 3);
       return '<article class="setup-platform' + (enabled ? ' is-on' : '') + (unlocked ? '' : ' is-locked') + '">' +
         '<header class="setup-platform-head">' +
           '<span class="setup-platform-badge" style="background:' + esc(p.color) + '">' + esc(p.glyph) + '</span>' +
@@ -1214,9 +1282,14 @@
         '<div class="setup-platform-stats">' +
           '<div class="setup-stat"><span>平台评分</span><b>' + stars(rating) + ' ' + rating.toFixed(1) + '</b></div>' +
           '<div class="setup-stat"><span>平台抽成</span><b>' + pct(fee) + '</b></div>' +
-          '<div class="setup-stat"><span>平台骑手</span><b>' + coin(num(cfg.platformRiderFee, 3)) + '/单</b></div>' +
+          '<div class="setup-stat"><span>平台骑手</span><b>' + coin(riderFee) + '/单</b></div>' +
           '<div class="setup-stat"><span>预计外卖单</span><b>' + orders + ' 单</b></div>' +
         '</div>' +
+        (unlocked ? '<div class="setup-rider-mode">' +
+          '<span>配送方式</span>' +
+          '<button type="button" class="setup-chip' + (mode === 'platform' ? ' is-active' : '') + '" data-act="rider-mode" data-id="' + p.id + '" data-mode="platform">平台骑手 ' + coin(riderFee) + '/单</button>' +
+          '<button type="button" class="setup-chip' + (mode === 'self' ? ' is-active' : '') + '" data-act="rider-mode" data-id="' + p.id + '" data-mode="self">自营骑手 · ' + riders.length + ' 人</button>' +
+        '</div>' : '') +
       '</article>';
     }).join('');
 
@@ -1235,10 +1308,7 @@
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">DELIVERY MENU</p><h3>外卖菜单价</h3></div>' +
           '<span class="setup-badge">' + activeMenu.length + ' 款在售</span></header>' +
-        '<p class="setup-note">外卖按外卖价结算。' +
-          (riders.length
-            ? ' 自聘骑手 ' + riders.length + ' 人，配送更快，不用付平台骑手费。'
-            : ' 没有自聘骑手，外卖用平台骑手（' + coin(num(cfg.platformRiderFee, 3)) + '/单）。') +
+        '<p class="setup-note">外卖按外卖价结算。平台骑手每单另收 ' + coin(num(cfg.platformRiderFee, 3)) + '；自营骑手不按单收费，但要有排到「外送岗」的店员，没人时自动改平台骑手。' +
         '</p>' +
         '<div class="setup-delivery-prices">' + priceRows + '</div>' +
         '<button type="button" class="btn btn-sm" data-act="goto-tab" data-tab="menu">去「菜单定价」调外卖价</button>' +
@@ -1258,6 +1328,7 @@
       case 'tab': setTab(ds.tab); return;
       case 'goto-tab': setTab(ds.tab); return;
       case 'open-shop': doOpenShop(s); return;
+      case 'rename-shop': doRenameShop(s); return;
       case 'prep-batches': doPrepBatches(ds); return;
       case 'start-prep': doStartPrep(s, ds); return;
       case 'collect-prep': doCollectPrep(s, ds); return;
@@ -1279,12 +1350,25 @@
       case 'toggle-skill': doToggleSkill(s, ds); return;
       case 'fire-staff': doFireStaff(s, ds); return;
       case 'toggle-platform': doTogglePlatform(s, ds); return;
+      case 'rider-mode': doSetRiderMode(s, ds); return;
+      case 'take-loan': doTakeLoan(s, ds); return;
+      case 'repay-loan': doRepayLoan(s, ds); return;
       default: return;
     }
   }
 
-  function doOpenShop(s) {
-    if (s && Array.isArray(s.prepTasks) && s.prepTasks.length) {
+  function doRenameShop(s) {
+    const current = s.shopName || '半糖日常';
+    const next = typeof window !== 'undefined' && typeof window.prompt === 'function'
+      ? window.prompt('给这家店起个名字（2–12 个字）', current)
+      : current;
+    if (next == null) return;
+    const result = core().setShopName(s, next);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '改不了这个名字'); return; }
+    succeeded('招牌换成「' + result.shopName + '」。');
+  }
+
+  function doOpenShop(s) {    if (s && Array.isArray(s.prepTasks) && s.prepTasks.length) {
       failed('还有 ' + s.prepTasks.length + ' 个备料任务在制作，先把它们收取再开门。');
       return;
     }
@@ -1448,6 +1532,25 @@
     if (!result || !result.ok) { failed(result && result.reason ? result.reason : '无法切换平台'); return; }
     const def = PLATFORMS.find(p => p.id === ds.id);
     succeeded((def ? def.name : '外卖平台') + (next ? ' 已开启接单' : ' 已关闭接单'));
+  }
+
+  function doSetRiderMode(s, ds) {
+    const result = core().setPlatformRiderMode(s, ds.id, ds.mode);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '切换配送方式失败'); return; }
+    const def = PLATFORMS.find(p => p.id === ds.id);
+    succeeded((def ? def.name : '平台') + (ds.mode === 'self' ? ' 改走自营骑手' : ' 改走平台骑手'));
+  }
+
+  function doTakeLoan(s, ds) {
+    const result = core().takeBankLoan(s, ds.offer);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '借款失败'); return; }
+    succeeded('到账 ' + coin(result.loan.amount) + '，到期应还 ' + coin(result.loan.total) + '。');
+  }
+
+  function doRepayLoan(s, ds) {
+    const result = core().repayBankLoan(s, ds.id);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '还款失败'); return; }
+    succeeded('已还清 ' + coin(result.repaid) + '。');
   }
 
   // ---------------------------------------------------------------

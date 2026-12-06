@@ -617,6 +617,55 @@
   box-shadow: 0 1px 0 #b98a2f;
 }
 
+/* ---------------- 店名 / 银行 / 配送方式 / 员工经验 ---------------- */
+.setup-shop-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 23px;
+  padding: 1px 7px;
+  border: 1.5px dashed #d8bfa1;
+  border-radius: 999px;
+  background: #fffaf2;
+  color: #755f49;
+  font-family: inherit;
+  font-size: 8.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.setup-shop-name b { color: var(--ink); font-size: 10px; }
+.setup-shop-name i { font-style: normal; color: #a98458; }
+.setup-shop-name:hover { border-color: var(--ink); background: #fff3dd; }
+.setup-bank-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.setup-loan-list { display: flex; flex-direction: column; gap: 5px; }
+.setup-loan-row {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  border: 1.5px solid #e6d1b9; border-radius: 9px; background: #fffdf8; padding: 6px 7px;
+}
+.setup-loan-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.setup-loan-main b { font-size: 10px; }
+.setup-loan-main span { font-size: 8px; color: var(--ink-3); }
+.setup-loan-offers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.setup-loan-offer {
+  display: flex; flex-direction: column; gap: 4px;
+  border: 1.5px solid #e6d1b9; border-radius: 10px; background: #fffdf8; padding: 7px;
+}
+.setup-loan-offer.is-disabled { opacity: .62; }
+.setup-loan-offer header { display: flex; justify-content: space-between; gap: 4px; }
+.setup-loan-offer header b { font-size: 10px; }
+.setup-loan-offer header span { font-size: 10px; font-weight: 900; }
+.setup-loan-offer p { margin: 0; font-size: 8px; color: var(--ink-3); }
+.setup-loan-total { display: flex; justify-content: space-between; font-size: 8px; }
+.setup-loan-total b { font-size: 10px; }
+.setup-loan-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: auto; font-size: 8px; }
+.setup-rider-mode { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+.setup-rider-mode > span { font-size: 8px; color: var(--ink-3); font-weight: 800; }
+.setup-rider-mode .setup-chip { min-height: 21px; padding: 1px 6px; font-size: 8px; }
+.setup-xp-row { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 2px; font-size: 7.5px; color: #987d61; }
+.setup-xp-row span { background: #f9efe1; border-radius: 4px; padding: 1px 4px; }
+.setup-badge.is-warn, .is-warn { color: #a23a52; }
+.setup-loan-row .is-warn { background: #fdecef; border: 1px solid #efb7c2; border-radius: 4px; padding: 1px 4px; font-size: 7.5px; }
+
 /* ---------------- 响应式 ---------------- */
 @media (max-width: 900px) {
   .setup-grid-2 { grid-template-columns: minmax(0, 1fr); }
@@ -628,6 +677,9 @@
 @media (max-width: 620px) {
   .setup-tree { grid-template-columns: minmax(0, 1fr); }
   .setup-tree-row { margin-left: 0; }
+  .setup-bank-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setup-loan-offers { grid-template-columns: minmax(0, 1fr); }
+  .setup-shop-name { margin: 1px 0; }
   .setup-tabs { flex-wrap: wrap; overflow-x: visible; }
   .setup-head { padding: 9px 9px; }
   .setup-head-line h2 { font-size: 19px; }

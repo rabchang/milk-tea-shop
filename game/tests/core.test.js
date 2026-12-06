@@ -35,7 +35,7 @@ test('new game has the 4 starter drinks, 41 ingredient catalog and starter stock
   assert.equal(s.menu.length, 4);
   assert.deepEqual(s.menu.map(m => m.drinkId).sort(), ['boba', 'boya', 'grape', 'strawberry']);
   assert.ok(s.research.ingredients.includes('grape'));
-  assert.equal(Data.DRINKS.length, 30);
+  assert.equal(Data.DRINKS.length, 105);
   assert.equal(Data.INGREDIENTS.length, 41);
 });
 

@@ -73,3 +73,90 @@ test('prep can be started and collected during service', () => {
   assert.equal(c.ok, true);
   assert.ok(C.availableServings(s, 'dahongpao') > 0);
 });
+
+test('shop name can be customized within a safe length', () => {
+  const s = C.newGame(1205);
+  assert.equal(C.setShopName(s, '  街角茶铺  ').ok, true);
+  assert.equal(s.shopName, '街角茶铺');
+  assert.equal(C.setShopName(s, '一').ok, false);
+  assert.equal(C.setShopName(s, '一二三四五六七八九十一二三').ok, false);
+});
+
+test('staff earn role experience and level up their skill', () => {
+  const s = C.newGame(1206);
+  const staff = {
+    id: 'xp-staff', name: '小满', role: 'maker',
+    skills: { prep: 1, maker: 1, packer: 1, rider: 1, manager: 1 },
+    xp: { prep: 0, maker: 0, packer: 0, rider: 0, manager: 0 },
+    speed: 1, accuracy: 1, station: 'none', stations: [], status: 'idle'
+  };
+  const level = C.addStaffXp(s, staff, 'maker', 40);
+  assert.ok(level && level.to === 2, '40 经验应从 1 级升到 2 级');
+  assert.equal(staff.skills.maker, 2);
+  assert.equal(staff.speed, 2);
+  assert.equal(C.staffSkillProgress(staff, 'maker').xp, 40);
+  assert.equal(C.staffSkillProgress(staff, 'maker').skill, 2);
+});
+
+test('bank loans add cash, create debt, and can be repaid or auto-settled', () => {
+  const s = C.newGame(1207);
+  const cash = s.cash;
+  const r = C.takeBankLoan(s, 'small');
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(s.cash, cash + 2000);
+  assert.ok(s.debt > 0);
+  assert.equal(C.bankOutstanding(s), r.loan.total);
+  assert.equal(C.repayBankLoan(s, r.loan.id).ok, true);
+  assert.equal(C.bankOutstanding(s), 0);
+  assert.equal(s.debt, 0);
+
+  const s2 = C.newGame(1208);
+  const loan = C.takeBankLoan(s2, 'small').loan;
+  s2.day = loan.dueDay;
+  s2.cash = 30000;
+  assert.equal(C.closeDay(s2).ok, true);
+  const settled = C.settleDay(s2);
+  assert.equal(settled.ok, true);
+  assert.ok(settled.summary.bankRepaid >= loan.total);
+  assert.equal(C.bankOutstanding(s2), 0);
+});
+
+test('delivery platforms can choose platform or self rider, and stock-outs are counted', () => {
+  const s = C.newGame(1209);
+  assert.equal(C.setPlatformRiderMode(s, 'blue', 'self').ok, true);
+  assert.equal(s.platforms.blue.riderMode, 'self');
+  assert.equal(C.setPlatformRiderMode(s, 'blue', 'platform').ok, true);
+  assert.equal(s.platforms.blue.riderMode, 'platform');
+
+  // Keep boba makeable while leaving grape on the menu without cheese/grape stock.
+  for (const [station, id] of [['tea', 'dahongpao'], ['pearl', 'blackpearl']]) {
+    const r = C.startPrepTask(s, { station, ingredientId: id, batches: 1 });
+    assert.equal(r.ok, true);
+    s.clock.minute = r.task.readyAt;
+    C.collectPrepTask(s, r.task.id);
+  }
+  C.toggleMenuDrink(s, 'strawberry', false);
+  C.toggleMenuDrink(s, 'boya', false);
+  const opened = C.openShop(s);
+  assert.equal(opened.ok, true, opened.reason);
+  assert.ok(s.stats.stockoutLost > 0, '缺料饮品应产生缺货流失');
+  assert.ok(s.stats.stockoutRevenue > 0);
+  assert.ok(s.stats.stockoutByDrink.grape > 0);
+  C.closeDay(s);
+  const settled = C.settleDay(s);
+  assert.ok(settled.summary.stockoutLost > 0);
+});
+
+test('early close is allowed during service and records unfinished orders as lost', () => {
+  const s = C.newGame(1210);
+  for (const [station, id] of [['tea', 'dahongpao'], ['pearl', 'blackpearl']]) {
+    const r = C.startPrepTask(s, { station, ingredientId: id, batches: 1 });
+    s.clock.minute = r.task.readyAt;
+    C.collectPrepTask(s, r.task.id);
+  }
+  assert.equal(C.openShop(s).ok, true);
+  const closed = C.closeDay(s);
+  assert.equal(closed.ok, true);
+  assert.equal(s.phase, 'closing');
+  assert.ok(s.clock.paused);
+});

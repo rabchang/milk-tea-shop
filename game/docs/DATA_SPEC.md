@@ -7,8 +7,8 @@
 ```js
 {
   INGREDIENTS,          // 41
-  DRINKS,               // 30
-  RESEARCH,             // 22 nodes
+  DRINKS,               // 105
+  RESEARCH,             // 27 nodes
   EQUIPMENT,            // 7 lines x 3 levels
   STAFF_ROLES,          // 5
   CAMPAIGNS,            // 5 templates
@@ -75,7 +75,7 @@
 
 常备成本（不进 INGREDIENTS）：`CUP_COST=0.6`、`PACKAGING_COST=0.8`。
 
-## DRINKS（30）
+## DRINKS（105）
 
 字段：`id, name, brand, price, recipe:{tea,milk,foam,fruit,toppings[],syrup}, unlock, tags[], palette:{base,liquid,accent}`。
 - `milk/foam/fruit/syrup` 可为 null；`toppings` 0–2 个 id。
@@ -141,6 +141,11 @@
 | pack_yidiandian | menu | 1点点经典 | 750 | [milk_plant,foam_tech,topping_classic,syrup_flavor] | four_marquise, icecream_blacktea, ovaltine, caramel_milk, lemon_tea |
 | pack_chagee | menu | 霸王茶姬进阶 | 850 | [tea_special,syrup_flavor] | osmanthus_oolong, peach_oolong, white_fog, green_guanyin, magnolia |
 | pack_original | menu | 本店特调 | 1200 | [tea_special,milk_plant,foam_tech,topping_craft,fruit_premium,syrup_flavor] | matcha_snow, coconut_taro, oat_oolong, jelly_milk, mochi_redbean, fermented_osmanthus |
+| pack_starbucks | menu | 星巴克菜单 | 1600 | [milk_plant,foam_tech,syrup_flavor] | 星巴克 12 款 |
+| pack_coco | menu | CoCo都可菜单 | 1000 | [tea_adv,topping_classic,fruit_tropical] | CoCo都可 12 款 |
+| pack_hushang | menu | 沪上阿姨菜单 | 1300 | [milk_dairy,fruit_premium,topping_craft] | 沪上阿姨 12 款 |
+| pack_mixue | menu | 蜜雪冰城菜单 | 900 | [fruit_tropical,milk_plant] | 蜜雪冰城 12 款 |
+| pack_chabaidao | menu | 茶百道菜单 | 1400 | [foam_tech,fruit_premium,topping_classic] | 茶百道 12 款 |
 | permit_staff | business | 招聘许可 | 500 | [] | flags: staffHiring |
 | staff_cap1 | business | 扩招许可 | 700 | [permit_staff] | flags: staffCap1；员工上限 +2 |
 | staff_cap2 | business | 员工宿舍 | 1100 | [staff_cap1] | flags: staffCap2；员工上限 +2 |
@@ -169,12 +174,12 @@ EQUIPMENT = [
 - `CAMPAIGNS`: 5 个模板，字段 `id,name,desc,channel,orderBoost,avgPriceMult,platformFee,quota,days,cost,fixedTraffic`；对应 2.5。
 - `WEATHERS`: >=5（晴/多云/小雨/热浪/降温），含 `demandMult, tagBias[]`。
 - `EVENTS`: >=8（发薪日/校园庆典/探店博主/隔壁新店/原料促销/平台团购/周末市集/气温骤变），含 `demandAdd,budgetMult,type`。
-- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:4, loanAmount:500, loanInterest:.05`；需求/评价/员工/外卖公式系数。
+- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:4, loanAmount:500, loanInterest:.05`；需求/评价/员工/外卖公式系数；`bank` 为三档贷款、授信与逾期参数；`staff.xp` 为岗位经验与升级门槛。
 - `LABELS`: SUGAR（0/3/5/7/10）、ICE（none/less/normal/more）、SIZE、各 category 中文名。
 
 ## 测试要求（`game/tests/data.test.js`）
 
-- 41 原料、30 饮品、20 研发、7 设备线（每线 3 级）、5 员工角色、>=5 活动、>=5 天气、>=8 事件。
+- 41 原料、105 饮品、27 研发、7 设备线（每线 3 级）、5 员工角色、>=5 活动、>=5 天气、>=8 事件。
 - 所有饮品 `recipe` 里的原料/糖浆存在；toppings 长度为 0–2；研发解锁的 drink/ingredient 存在；研发 DAG 无环。
 - 初始 4 款饮品、其配方所需原料全部在 `INITIAL.ingredients` 中；`INITIAL.menu` 是这 4 款。
 - 每个未解锁原料/饮品都有可达研发节点；所有成本 > 0；设备成本递增。

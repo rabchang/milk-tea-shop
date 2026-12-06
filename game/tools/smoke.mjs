@@ -543,6 +543,36 @@ async function main() {
       verify: 'MT.App.getState().platforms.blue.enabled === true'
     });
     check('外卖：平台开启', await page.state('return s.platforms.blue.enabled;'));
+    await page.click('[data-act="rider-mode"][data-id="blue"][data-mode="self"]', {
+      desc: '外卖切到自营骑手',
+      verify: `MT.App.getState().platforms.blue.riderMode === 'self'`
+    });
+    check('外卖：可选自营骑手', (await page.state('return s.platforms.blue.riderMode;')) === 'self');
+
+    // =========== 6b. 银行贷款 / 店名 ===========
+    console.log('\n[6b] 银行贷款 / 自定义店名');
+    await page.click('[data-act="tab"][data-tab="bank"]', { desc: '切换「资金」标签', verify: `MT.UI.Setup._debug.getTab() === 'bank'` });
+    let bankSnap = await page.state('return { loans: s.bank.loans.length, debt: s.debt, cash: s.cash };');
+    check('银行：打开资金页', bankSnap.loans === 0 && bankSnap.debt === 0, JSON.stringify(bankSnap));
+    await page.click('[data-act="take-loan"][data-offer="small"]', {
+      desc: '借一笔小额周转',
+      verify: 'MT.App.getState().bank.loans.length === 1'
+    });
+    bankSnap = await page.state('return { loans: s.bank.loans.length, debt: s.debt, cash: s.cash };');
+    check('银行：借款到账并记债', bankSnap.loans === 1 && bankSnap.debt > 0, JSON.stringify(bankSnap));
+    await page.screenshot('qa-1440-bank.png');
+    await page.click('[data-act="repay-loan"]', {
+      desc: '还清银行贷款',
+      verify: 'MT.App.getState().bank.loans.length === 0'
+    });
+    check('银行：可提前还清', (await page.state('return s.bank.loans.length;')) === 0);
+
+    await page.evaluate(`(() => { window.prompt = () => '半糖小铺'; return true; })()`);
+    await page.click('[data-act="rename-shop"]', {
+      desc: '自定义店名',
+      verify: `MT.App.getState().shopName === '半糖小铺'`
+    });
+    check('店名：招牌已更换', (await page.state('return s.shopName;')) === '半糖小铺');
 
     // =========== 7. 开门营业（真实点击） ===========
     console.log('\n[7] 开门营业（真实点击）');
@@ -661,6 +691,8 @@ async function main() {
       return { id: o.id, rating: o.review ? o.review.rating : null, staffId: o.staffId, served: s.stats.served, staffStation: s.staff.roster[0].station };`);
     check('员工自动制作：至少 1 单完成', !!staffResult.id, JSON.stringify(staffResult));
     check('员工自动制作：订单有评价且非 NaN', Number.isFinite(staffResult.rating));
+    const staffXp = await page.state('return (s.staff.roster[0].xp || {}).maker || 0;');
+    check('员工：制作经验增长', staffXp > 0, 'maker xp=' + staffXp);
 
     // =========== 10. 外卖订单（真实 tick，平台自动打包/骑手） ===========
     console.log('\n[10] 外卖打包 / 配送');
@@ -681,6 +713,15 @@ async function main() {
     const serviceSnap = await page.state(`return { orders: s.orders.length, served: s.stats.served, lost: s.stats.lost, cash: s.cash, staff: s.staff.roster.length, minute: s.clock.minute };`);
     report.stateSnapshots.service = serviceSnap;
     check('营业：统计无 NaN/undefined', Object.values(serviceSnap).every(v => v === null || typeof v !== 'number' || Number.isFinite(v)), JSON.stringify(serviceSnap));
+    await page.click('[data-act="request-close"]', {
+      desc: '营业中请求提前打烊',
+      verify: '!!document.querySelector(".svc-close-confirm")'
+    });
+    check('营业：提前打烊需二次确认', !!(await page.evaluate('!!document.querySelector(".svc-close-confirm")')));
+    await page.click('[data-act="cancel-close"]', {
+      desc: '取消提前打烊',
+      verify: 'MT.App.getState().phase === "service"'
+    });
 
     // =========== 11. 打烊 / 日结 / 下一天（真实点击） ===========
     console.log('\n[11] 打烊 / 日结 / 下一天（真实点击）');
@@ -769,6 +810,9 @@ async function main() {
     await sleep(200);
     await page.overflow('research-390');
     await page.screenshot('qa-390-research.png');
+    await page.click('[data-act="tab"][data-tab="bank"]', { desc: '手机视口切换「资金」标签', verify: `MT.UI.Setup._debug.getTab() === 'bank'` });
+    await page.overflow('bank-390');
+    await page.screenshot('qa-390-bank.png');
     await page.click('[data-act="tab"][data-tab="prep"]', { desc: '手机视口回到「备料」标签', verify: `MT.UI.Setup._debug.getTab() === 'prep'` });
     // 手机视口用真实点击备料并开门（第 2 天没有库存）
     await page.click('[data-act="start-prep"][data-ing="four"]', {

@@ -99,8 +99,25 @@
     return (TAGS[id] && TAGS[id].name) || String(id);
   }
 
+  // 批量菜单数据：统一补齐 recipe 的空字段；原料全部复用现有 41 种原料，
+  // 品牌之间共享茶底、奶基、奶盖、小料和糖浆，备料工位天然共用。
+  function makeMenuDrink(id, name, brand, price, unlock, tags, recipe, palette) {
+    return {
+      id, name, brand, price, unlock, tags,
+      recipe: {
+        tea: recipe[0] || null,
+        milk: recipe[1] || null,
+        foam: recipe[2] || null,
+        fruit: recipe[3] || null,
+        toppings: recipe[4] || [],
+        syrup: recipe[5] == null ? null : recipe[5]
+      },
+      palette: { base: palette[0], liquid: palette[1], accent: palette[2] }
+    };
+  }
+
   // ---------------------------------------------------------------------------
-  // DRINKS（30）：id, name, brand, price, recipe{tea,milk,foam,fruit,toppings,syrup},
+  // DRINKS（105）：id, name, brand, price, recipe{tea,milk,foam,fruit,toppings,syrup},
   // unlock, tags[], palette{base,liquid,accent}
   // recipe.syrup 支持 string | string[] | null；toppings 0–2 个。
   // ---------------------------------------------------------------------------
@@ -288,7 +305,101 @@
   ];
 
   // ---------------------------------------------------------------------------
-  // RESEARCH（20）：id, branch, name, cost, prereq[], unlocks{ingredients,drinks,flags}
+  // EXTRA DRINKS（75）：喜茶/奈雪/1点点/霸王茶姬/本店补款 + 星巴克/CoCo都可/沪上阿姨/蜜雪冰城/茶百道。
+  // 全部复用现有原料；新增品牌各自用一个菜单研发包解锁。
+  // ---------------------------------------------------------------------------
+  const EXTRA_DRINKS = [
+    // 喜茶 +3
+    makeMenuDrink('heytea_berry_cheese', '芝芝莓莓', '喜茶', 24, 'pack_heytea1', ['fruit', 'cheese', 'trendy', 'iced'], ['jasmine', null, 'cheese', 'strawberry', [], null], ['#ffe9ef', '#ef7d9a', '#d94f75']),
+    makeMenuDrink('heytea_peach_cheese', '芝芝桃桃', '喜茶', 24, 'pack_heytea1', ['fruit', 'cheese', 'trendy', 'iced'], ['duck', null, 'cheese', 'peachfruit', [], null], ['#fff0e6', '#f4a98a', '#e07a55']),
+    makeMenuDrink('heytea_coconut_mango', '生椰芒芒', '喜茶', 25, 'pack_heytea2', ['fruit', 'coconut', 'trendy', 'iced'], ['four', 'coconut', null, 'mango', ['coconutjelly'], null], ['#fff3d9', '#f2c14e', '#f6f2e6']),
+    // 奈雪 +3
+    makeMenuDrink('nayuki_peach_cheese', '霸气芝士桃桃', '奈雪', 25, 'pack_nayuki1', ['fruit', 'cheese', 'classic', 'iced'], ['jasmine', null, 'cheese', 'peachfruit', [], null], ['#fff0e6', '#f4a98a', '#fdf2d2']),
+    makeMenuDrink('nayuki_berry_cheese', '霸气莓莓', '奈雪', 24, 'pack_nayuki1', ['fruit', 'cheese', 'classic', 'iced'], ['four', null, 'cheese', 'strawberry', [], null], ['#ffe9ef', '#ef7d9a', '#fdf2d2']),
+    makeMenuDrink('nayuki_coconut_taro', '生椰芋泥', '奈雪', 24, 'pack_nayuki2', ['milk', 'coconut', 'taro', 'rich'], ['jasmine', 'coconut', null, null, ['taro'], null], ['#f3f0f7', '#ddd3ea', '#b9a2d9']),
+    // 1点点 +3
+    makeMenuDrink('yidiandian_oolong_milk', '乌龙奶茶', '1点点', 18, 'pack_yidiandian', ['milk', 'classic', 'warm'], ['duck', 'fresh', null, null, ['blackpearl'], null], ['#f5e9d9', '#c98a5b', '#4a2f22']),
+    makeMenuDrink('yidiandian_four_milk', '四季奶青', '1点点', 17, 'pack_yidiandian', ['milk', 'classic', 'light'], ['four', 'fresh', null, null, [], null], ['#eef5e0', '#cfd9a8', '#cfe0a3']),
+    makeMenuDrink('yidiandian_redbean_milk', '红豆奶茶', '1点点', 19, 'pack_yidiandian', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', null, null, ['redbean'], null], ['#f7ebea', '#c9938f', '#8e3b3b']),
+    // 霸王茶姬 +3
+    makeMenuDrink('chagee_osmanthus', '桂花茶姬', '霸王茶姬', 21, 'pack_chagee', ['pure_tea', 'osmanthus', 'warm'], ['duck', 'fresh', null, null, [], 'osmanthus'], ['#fff4dc', '#e7cf9a', '#e9c15c']),
+    makeMenuDrink('chagee_coconut', '生椰茶姬', '霸王茶姬', 22, 'pack_chagee', ['milk', 'coconut', 'light'], ['jasmine', 'coconut', null, null, ['agar'], null], ['#f6f2e6', '#e9e2cc', '#cfd9a8']),
+    makeMenuDrink('chagee_taro', '芋泥茶姬', '霸王茶姬', 23, 'pack_chagee', ['milk', 'taro', 'rich'], ['ceylon', 'fresh', null, null, ['taro'], 'brownsugar'], ['#f1eaf8', '#b9a2d9', '#7a4a2a']),
+    // 本店特调 +3
+    makeMenuDrink('house_orange_tea', '满杯橙子', '本店特调', 20, 'pack_original', ['fruit', 'citrus', 'iced', 'light'], ['four', null, null, 'orange', [], null], ['#fff0d9', '#f08a3c', '#cf6a1f']),
+    makeMenuDrink('house_peach_oolong', '蜜桃乌龙', '本店特调', 21, 'pack_original', ['fruit', 'pure_tea', 'iced'], ['duck', null, null, 'peachfruit', [], 'peach'], ['#fff0e6', '#f4a98a', '#f2a0a0']),
+    makeMenuDrink('house_grapefruit', '柚见四季', '本店特调', 20, 'pack_original', ['fruit', 'citrus', 'iced', 'light'], ['four', null, null, 'grapefruit', ['agar'], null], ['#ffe9e3', '#f07a6a', '#e8f2ee']),
+    // 星巴克 +12
+    makeMenuDrink('sb_black_tea_latte', '红茶拿铁', '星巴克', 28, 'pack_starbucks', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', 'milkfoam', null, [], null], ['#f7ead8', '#d7b98c', '#fdf2d2']),
+    makeMenuDrink('sb_matcha_frap', '抹茶星冰乐', '星巴克', 32, 'pack_starbucks', ['matcha', 'rich', 'iced'], ['matcha', 'fresh', null, null, ['icecream'], 'vanilla'], ['#eef5e2', '#8fbf6a', '#fff4e0']),
+    makeMenuDrink('sb_caramel_macchiato', '焦糖玛奇朵', '星巴克', 30, 'pack_starbucks', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', 'milkfoam', null, [], 'caramel'], ['#f3e5d8', '#a9764c', '#b5763a']),
+    makeMenuDrink('sb_vanilla_latte', '香草拿铁', '星巴克', 29, 'pack_starbucks', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', 'milkfoam', null, [], 'vanilla'], ['#f5f0e0', '#dcc9a0', '#f0e3c0']),
+    makeMenuDrink('sb_oat_latte', '燕麦拿铁', '星巴克', 30, 'pack_starbucks', ['milk', 'light', 'warm'], ['ceylon', 'oat', 'milkfoam', null, [], null], ['#f6efe0', '#d9c9a6', '#e8dcc2']),
+    makeMenuDrink('sb_mocha', '摩卡可可', '星巴克', 31, 'pack_starbucks', ['milk', 'cocoa', 'rich'], ['ceylon', 'fresh', 'cream', null, [], 'cocoa'], ['#f0e4d8', '#8a5a3c', '#6b4630']),
+    makeMenuDrink('sb_peach_shaker', '冰摇桃桃', '星巴克', 28, 'pack_starbucks', ['fruit', 'iced', 'light'], ['jasmine', null, null, 'peachfruit', [], 'peach'], ['#fff0e6', '#f4a98a', '#f2a0a0']),
+    makeMenuDrink('sb_berry_shaker', '冰摇红莓', '星巴克', 28, 'pack_starbucks', ['fruit', 'iced', 'light'], ['four', null, null, 'strawberry', [], null], ['#ffe9ef', '#ef7d9a', '#f7e0e6']),
+    makeMenuDrink('sb_matcha_latte', '抹茶拿铁', '星巴克', 29, 'pack_starbucks', ['matcha', 'milk', 'warm'], ['matcha', 'fresh', null, null, [], null], ['#eef5e2', '#a9cf8a', '#f4e4ce']),
+    makeMenuDrink('sb_osmanthus_latte', '桂花拿铁', '星巴克', 29, 'pack_starbucks', ['milk', 'osmanthus', 'warm'], ['ceylon', 'fresh', 'milkfoam', null, [], 'osmanthus'], ['#fff4dc', '#e7cf9a', '#e9c15c']),
+    makeMenuDrink('sb_coconut_latte', '生椰拿铁', '星巴克', 29, 'pack_starbucks', ['milk', 'coconut', 'light'], ['ceylon', 'coconut', null, null, [], null], ['#f6f2e6', '#e9e2cc', '#f4e4ce']),
+    makeMenuDrink('sb_cocoa_frap', '可可碎片星冰乐', '星巴克', 33, 'pack_starbucks', ['cocoa', 'rich', 'iced'], ['ceylon', 'fresh', null, null, ['icecream'], 'cocoa'], ['#f0e4d8', '#8a5a3c', '#fff4e0']),
+    // CoCo都可 +12
+    makeMenuDrink('coco_milk_tea', '都可奶茶', 'CoCo都可', 14, 'pack_coco', ['milk', 'classic', 'warm'], ['dahongpao', 'fresh', null, null, ['blackpearl'], null], ['#f5e9d9', '#c98a5b', '#4a2f22']),
+    makeMenuDrink('coco_pearl_milk', '珍珠奶茶', 'CoCo都可', 13, 'pack_coco', ['milk', 'boba', 'classic'], ['ceylon', 'fresh', null, null, ['blackpearl'], null], ['#f5e9d9', '#c98a5b', '#4a2f22']),
+    makeMenuDrink('coco_pudding', '布丁奶茶', 'CoCo都可', 14, 'pack_coco', ['milk', 'classic'], ['four', 'fresh', null, null, ['pudding'], null], ['#f6f1e3', '#e2c27a', '#f2c94c']),
+    makeMenuDrink('coco_taro_boba', '芋泥啵啵', 'CoCo都可', 17, 'pack_coco', ['milk', 'taro', 'boba', 'rich'], ['ceylon', 'fresh', null, null, ['taro', 'boba'], 'brownsugar'], ['#f1eaf8', '#b9a2d9', '#5a3a2a']),
+    makeMenuDrink('coco_taro_barley', '鲜芋青稞', 'CoCo都可', 17, 'pack_coco', ['milk', 'taro', 'boba'], ['ceylon', 'fresh', null, null, ['taro', 'barley'], null], ['#f1eaf8', '#c9b98a', '#b9a2d9']),
+    makeMenuDrink('coco_lemon', '柠檬蜜', 'CoCo都可', 11, 'pack_coco', ['fruit', 'citrus', 'iced', 'light'], ['four', null, null, 'lemon', [], 'peach'], ['#fdf7d9', '#f4d35e', '#f2a0a0']),
+    makeMenuDrink('coco_mango_latte', '芒果欧蕾', 'CoCo都可', 16, 'pack_coco', ['fruit', 'milk', 'iced'], ['jasmine', 'fresh', null, 'mango', [], null], ['#fff3d9', '#f2c14e', '#f4e4ce']),
+    makeMenuDrink('coco_strawberry', '草莓欧蕾', 'CoCo都可', 16, 'pack_coco', ['fruit', 'milk', 'iced'], ['four', 'fresh', null, 'strawberry', [], null], ['#ffe9ef', '#ef7d9a', '#f4e4ce']),
+    makeMenuDrink('coco_double', '双拼奶茶', 'CoCo都可', 15, 'pack_coco', ['milk', 'classic', 'boba'], ['ceylon', 'fresh', null, null, ['blackpearl', 'coconutjelly'], null], ['#f5e9d9', '#c98a5b', '#f2efe3']),
+    makeMenuDrink('coco_redbean_mochi', '红豆麻薯', 'CoCo都可', 16, 'pack_coco', ['milk', 'taro', 'warm'], ['ceylon', 'fresh', null, null, ['redbean', 'mochi'], null], ['#f7ebea', '#c9938f', '#f6e8d8']),
+    makeMenuDrink('coco_caramel', '焦糖奶茶', 'CoCo都可', 14, 'pack_coco', ['milk', 'warm', 'rich'], ['ceylon', 'fresh', null, null, [], 'caramel'], ['#f7e9d4', '#c9925a', '#b5763a']),
+    makeMenuDrink('coco_coconut_jelly', '椰果奶茶', 'CoCo都可', 13, 'pack_coco', ['milk', 'classic', 'coconut'], ['four', 'fresh', null, null, ['coconutjelly'], null], ['#f6f1e3', '#d9c6a8', '#f2efe3']),
+    // 沪上阿姨 +12
+    makeMenuDrink('hushang_blood_rice', '血糯米奶茶', '沪上阿姨', 16, 'pack_hushang', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', null, null, ['redbean', 'barley'], null], ['#f7ebea', '#c9938f', '#8e3b3b']),
+    makeMenuDrink('hushang_taro_boba', '芋泥啵啵奶茶', '沪上阿姨', 17, 'pack_hushang', ['milk', 'taro', 'boba', 'rich'], ['dahongpao', 'fresh', null, null, ['taro', 'boba'], null], ['#f1eaf8', '#b9a2d9', '#5a3a2a']),
+    makeMenuDrink('hushang_mango_sago', '杨枝甘露', '沪上阿姨', 19, 'pack_hushang', ['fruit', 'coconut', 'trendy', 'iced'], ['jasmine', 'coconut', null, 'mango', ['coconutjelly'], null], ['#fff3d9', '#f2c14e', '#f6f2e6']),
+    makeMenuDrink('hushang_grape_cheese', '芝士葡萄', '沪上阿姨', 21, 'pack_hushang', ['fruit', 'cheese', 'trendy', 'iced'], ['duck', null, 'cheese', 'grape', [], null], ['#f2e9fb', '#8f6fc9', '#fdf2d2']),
+    makeMenuDrink('hushang_coconut_latte', '生椰拿铁', '沪上阿姨', 18, 'pack_hushang', ['milk', 'coconut', 'light'], ['ceylon', 'coconut', 'milkfoam', null, [], null], ['#f6f2e6', '#e9e2cc', '#fdf2d2']),
+    makeMenuDrink('hushang_lemon_tea', '柠檬茶', '沪上阿姨', 12, 'pack_hushang', ['fruit', 'citrus', 'iced', 'light'], ['four', null, null, 'lemon', [], 'peach'], ['#fdf7d9', '#f4d35e', '#f2a0a0']),
+    makeMenuDrink('hushang_strawberry_boba', '草莓啵啵', '沪上阿姨', 17, 'pack_hushang', ['fruit', 'milk', 'boba', 'iced'], ['jasmine', 'fresh', null, 'strawberry', ['boba'], null], ['#ffe9ef', '#ef7d9a', '#5a3a2a']),
+    makeMenuDrink('hushang_peach_oolong', '桃桃乌龙', '沪上阿姨', 16, 'pack_hushang', ['fruit', 'pure_tea', 'iced'], ['duck', null, null, 'peachfruit', ['agar'], null], ['#fff0e6', '#f4a98a', '#e8f2ee']),
+    makeMenuDrink('hushang_matcha_cheese', '抹茶奶盖', '沪上阿姨', 20, 'pack_hushang', ['matcha', 'cheese', 'rich'], ['matcha', null, 'cheese', null, ['redbean'], null], ['#eef5e2', '#8fbf6a', '#8e3b3b']),
+    makeMenuDrink('hushang_brown_sugar', '黑糖珍珠奶茶', '沪上阿姨', 18, 'pack_hushang', ['milk', 'boba', 'warm', 'rich'], ['dahongpao', 'thick', null, null, ['boba'], 'brownsugar'], ['#f3e5d8', '#a9764c', '#5a3a2a']),
+    makeMenuDrink('hushang_coconut_jelly', '椰果奶茶', '沪上阿姨', 14, 'pack_hushang', ['milk', 'coconut', 'classic'], ['ceylon', 'fresh', null, null, ['coconutjelly'], null], ['#f6f1e3', '#d9c6a8', '#f2efe3']),
+    makeMenuDrink('hushang_cocoa_taro', '可可芋泥', '沪上阿姨', 19, 'pack_hushang', ['milk', 'taro', 'cocoa', 'rich'], ['ceylon', 'fresh', null, null, ['taro'], 'cocoa'], ['#f0e4d8', '#8a5a3c', '#b9a2d9']),
+    // 蜜雪冰城 +12
+    makeMenuDrink('mixue_lemonade', '冰鲜柠檬水', '蜜雪冰城', 7, 'pack_mixue', ['fruit', 'citrus', 'iced', 'light'], ['four', null, null, 'lemon', [], 'peach'], ['#fdf7d9', '#f4d35e', '#f2a0a0']),
+    makeMenuDrink('mixue_pearl_milk', '珍珠奶茶', '蜜雪冰城', 8, 'pack_mixue', ['milk', 'boba', 'classic'], ['ceylon', 'fresh', null, null, ['blackpearl'], null], ['#f5e9d9', '#c98a5b', '#4a2f22']),
+    makeMenuDrink('mixue_coconut_jelly', '椰果奶茶', '蜜雪冰城', 8, 'pack_mixue', ['milk', 'coconut', 'classic'], ['four', 'fresh', null, null, ['coconutjelly'], null], ['#f6f1e3', '#d9c6a8', '#f2efe3']),
+    makeMenuDrink('mixue_orange', '满杯橙子', '蜜雪冰城', 9, 'pack_mixue', ['fruit', 'citrus', 'iced'], ['four', null, null, 'orange', [], null], ['#fff0d9', '#f08a3c', '#cf6a1f']),
+    makeMenuDrink('mixue_strawberry_shake', '草莓摇摇奶昔', '蜜雪冰城', 10, 'pack_mixue', ['fruit', 'milk', 'iced', 'rich'], ['jasmine', 'fresh', null, 'strawberry', ['icecream'], null], ['#ffe9ef', '#ef7d9a', '#fff4e0']),
+    makeMenuDrink('mixue_peach_four', '蜜桃四季春', '蜜雪冰城', 9, 'pack_mixue', ['fruit', 'pure_tea', 'iced'], ['four', null, null, 'peachfruit', [], 'peach'], ['#fff0e6', '#f4a98a', '#f2a0a0']),
+    makeMenuDrink('mixue_matcha_shake', '抹茶奶昔', '蜜雪冰城', 11, 'pack_mixue', ['matcha', 'milk', 'rich'], ['matcha', 'fresh', null, null, ['icecream'], null], ['#eef5e2', '#8fbf6a', '#fff4e0']),
+    makeMenuDrink('mixue_brown_sugar', '黑糖珍珠', '蜜雪冰城', 10, 'pack_mixue', ['milk', 'boba', 'warm', 'rich'], ['ceylon', 'thick', null, null, ['boba'], 'brownsugar'], ['#f3e5d8', '#a9764c', '#5a3a2a']),
+    makeMenuDrink('mixue_grape_boba', '葡萄啵啵', '蜜雪冰城', 11, 'pack_mixue', ['fruit', 'milk', 'boba', 'iced'], ['jasmine', 'fresh', null, 'grape', ['boba'], null], ['#f3e8ff', '#9a7fd1', '#5a3a2a']),
+    makeMenuDrink('mixue_redbean', '红豆奶茶', '蜜雪冰城', 9, 'pack_mixue', ['milk', 'classic', 'warm'], ['ceylon', 'fresh', null, null, ['redbean'], null], ['#f7ebea', '#c9938f', '#8e3b3b']),
+    makeMenuDrink('mixue_pudding', '布丁奶茶', '蜜雪冰城', 9, 'pack_mixue', ['milk', 'classic'], ['four', 'fresh', null, null, ['pudding'], null], ['#f6f1e3', '#e2c27a', '#f2c94c']),
+    makeMenuDrink('mixue_green_grape', '青提果茶', '蜜雪冰城', 11, 'pack_mixue', ['fruit', 'iced', 'light'], ['jasmine', null, null, 'greengrape', ['agar'], null], ['#eef8dd', '#a8d16a', '#e8f2ee']),
+    // 茶百道 +12
+    makeMenuDrink('chabaidao_mango', '杨枝甘露', '茶百道', 19, 'pack_chabaidao', ['fruit', 'coconut', 'trendy', 'iced'], ['jasmine', 'coconut', null, 'mango', ['coconutjelly'], null], ['#fff3d9', '#f2c14e', '#f6f2e6']),
+    makeMenuDrink('chabaidao_soy', '豆乳玉麒麟', '茶百道', 20, 'pack_chabaidao', ['milk', 'rich', 'trendy'], ['duck', 'fresh', 'milkfoam', null, ['redbean'], 'vanilla'], ['#f5f0e0', '#dcc9a0', '#8e3b3b']),
+    makeMenuDrink('chabaidao_taro', '芋圆啵啵', '茶百道', 18, 'pack_chabaidao', ['milk', 'taro', 'boba'], ['ceylon', 'fresh', null, null, ['taro', 'boba'], null], ['#f1eaf8', '#b9a2d9', '#5a3a2a']),
+    makeMenuDrink('chabaidao_grape', '葡萄冻冻', '茶百道', 19, 'pack_chabaidao', ['fruit', 'iced', 'trendy'], ['duck', null, null, 'grape', ['agar'], null], ['#f2e9fb', '#8f6fc9', '#e8f2ee']),
+    makeMenuDrink('chabaidao_strawberry', '草莓奶冻', '茶百道', 18, 'pack_chabaidao', ['fruit', 'milk', 'rich', 'iced'], ['four', 'fresh', null, 'strawberry', ['pudding'], null], ['#ffe9ef', '#ef7d9a', '#f2c94c']),
+    makeMenuDrink('chabaidao_matcha', '抹茶奶芙', '茶百道', 21, 'pack_chabaidao', ['matcha', 'milk', 'rich'], ['matcha', 'fresh', 'cream', null, [], null], ['#eef5e2', '#8fbf6a', '#fffaf0']),
+    makeMenuDrink('chabaidao_osmanthus', '桂花酒酿', '茶百道', 20, 'pack_chabaidao', ['milk', 'osmanthus', 'warm'], ['duck', 'fresh', null, null, [], ['osmanthus', 'fermented']], ['#faf3e3', '#e6cf9c', '#e9c15c']),
+    makeMenuDrink('chabaidao_coconut_peach', '生椰桃桃', '茶百道', 19, 'pack_chabaidao', ['fruit', 'coconut', 'iced'], ['jasmine', 'coconut', null, 'peachfruit', [], null], ['#fff0e6', '#f4a98a', '#f6f2e6']),
+    makeMenuDrink('chabaidao_boba', '黑糖波霸', '茶百道', 17, 'pack_chabaidao', ['milk', 'boba', 'warm', 'rich'], ['dahongpao', 'thick', null, null, ['boba'], 'brownsugar'], ['#f3e5d8', '#a9764c', '#5a3a2a']),
+    makeMenuDrink('chabaidao_caramel', '焦糖布丁', '茶百道', 17, 'pack_chabaidao', ['milk', 'rich', 'warm'], ['ceylon', 'fresh', null, null, ['pudding'], 'caramel'], ['#f7e9d4', '#c9925a', '#f2c94c']),
+    makeMenuDrink('chabaidao_green_grape', '青提茉莉', '茶百道', 18, 'pack_chabaidao', ['fruit', 'pure_tea', 'light'], ['jasmine', null, null, 'greengrape', [], null], ['#eef8dd', '#a8d16a', '#cfe0a3']),
+    makeMenuDrink('chabaidao_grapefruit', '红柚茶', '茶百道', 17, 'pack_chabaidao', ['fruit', 'citrus', 'iced'], ['four', null, null, 'grapefruit', [], 'osmanthus'], ['#ffe9e3', '#f07a6a', '#e9c15c'])
+  ];
+  DRINKS.push(...EXTRA_DRINKS);
+
+
+  // ---------------------------------------------------------------------------
+  // RESEARCH（27）：id, branch, name, cost, prereq[], unlocks{ingredients,drinks,flags}
   // ---------------------------------------------------------------------------
   const RESEARCH = [
     { id: 'tea_adv', branch: 'ingredient', name: '进阶茶底', cost: 400, prereq: [], unlocks: { ingredients: ['duck', 'ceylon'], drinks: [], flags: [] } },
@@ -301,13 +412,18 @@
     { id: 'fruit_tropical', branch: 'ingredient', name: '热带水果', cost: 450, prereq: [], unlocks: { ingredients: ['mango', 'orange', 'grapefruit', 'lemon'], drinks: [], flags: [] } },
     { id: 'fruit_premium', branch: 'ingredient', name: '时令水果', cost: 600, prereq: ['fruit_tropical'], unlocks: { ingredients: ['greengrape', 'peachfruit'], drinks: [], flags: [] } },
     { id: 'syrup_flavor', branch: 'ingredient', name: '风味糖浆', cost: 500, prereq: [], unlocks: { ingredients: ['brownsugar', 'osmanthus', 'caramel', 'peach', 'vanilla', 'cocoa', 'fermented'], drinks: [], flags: [] } },
-    { id: 'pack_heytea1', branch: 'menu', name: '喜茶经典', cost: 600, prereq: ['tea_adv', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['mango', 'greengrape', 'grapefruit'], flags: [] } },
-    { id: 'pack_heytea2', branch: 'menu', name: '喜茶进阶', cost: 900, prereq: ['milk_dairy', 'topping_craft', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['brownsugar_boba', 'taro_boba'], flags: [] } },
-    { id: 'pack_nayuki1', branch: 'menu', name: '奈雪经典', cost: 650, prereq: ['tea_adv', 'foam_tech', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['orange', 'grape_cheese', 'duck_treasure'], flags: [] } },
-    { id: 'pack_nayuki2', branch: 'menu', name: '奈雪进阶', cost: 800, prereq: ['syrup_flavor', 'topping_classic'], unlocks: { ingredients: [], drinks: ['osmanthus_milk', 'cocoa_treasure'], flags: [] } },
-    { id: 'pack_yidiandian', branch: 'menu', name: '1点点经典', cost: 750, prereq: ['milk_plant', 'foam_tech', 'topping_classic', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['four_marquise', 'icecream_blacktea', 'ovaltine', 'caramel_milk', 'lemon_tea'], flags: [] } },
-    { id: 'pack_chagee', branch: 'menu', name: '霸王茶姬进阶', cost: 850, prereq: ['tea_special', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['osmanthus_oolong', 'peach_oolong', 'white_fog', 'green_guanyin', 'magnolia'], flags: [] } },
-    { id: 'pack_original', branch: 'menu', name: '本店特调', cost: 1200, prereq: ['tea_special', 'milk_plant', 'foam_tech', 'topping_craft', 'fruit_premium', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['matcha_snow', 'coconut_taro', 'oat_oolong', 'jelly_milk', 'mochi_redbean', 'fermented_osmanthus'], flags: [] } },
+    { id: 'pack_heytea1', branch: 'menu', name: '喜茶经典', cost: 600, prereq: ['tea_adv', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['mango', 'greengrape', 'grapefruit', 'heytea_berry_cheese', 'heytea_peach_cheese'], flags: [] } },
+    { id: 'pack_heytea2', branch: 'menu', name: '喜茶进阶', cost: 900, prereq: ['tea_adv', 'milk_dairy', 'topping_craft', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['brownsugar_boba', 'taro_boba', 'heytea_coconut_mango'], flags: [] } },
+    { id: 'pack_nayuki1', branch: 'menu', name: '奈雪经典', cost: 650, prereq: ['tea_adv', 'foam_tech', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['orange', 'grape_cheese', 'duck_treasure', 'nayuki_peach_cheese', 'nayuki_berry_cheese'], flags: [] } },
+    { id: 'pack_nayuki2', branch: 'menu', name: '奈雪进阶', cost: 800, prereq: ['tea_adv', 'syrup_flavor', 'topping_classic'], unlocks: { ingredients: [], drinks: ['osmanthus_milk', 'cocoa_treasure', 'nayuki_coconut_taro'], flags: [] } },
+    { id: 'pack_yidiandian', branch: 'menu', name: '1点点经典', cost: 750, prereq: ['tea_adv', 'milk_plant', 'foam_tech', 'topping_classic', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['four_marquise', 'icecream_blacktea', 'ovaltine', 'caramel_milk', 'lemon_tea', 'yidiandian_oolong_milk', 'yidiandian_four_milk', 'yidiandian_redbean_milk'], flags: [] } },
+    { id: 'pack_chagee', branch: 'menu', name: '霸王茶姬进阶', cost: 850, prereq: ['tea_special', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['osmanthus_oolong', 'peach_oolong', 'white_fog', 'green_guanyin', 'magnolia', 'chagee_osmanthus', 'chagee_coconut', 'chagee_taro'], flags: [] } },
+    { id: 'pack_original', branch: 'menu', name: '本店特调', cost: 1200, prereq: ['tea_special', 'milk_plant', 'foam_tech', 'topping_craft', 'fruit_premium', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['matcha_snow', 'coconut_taro', 'oat_oolong', 'jelly_milk', 'mochi_redbean', 'fermented_osmanthus', 'house_orange_tea', 'house_peach_oolong', 'house_grapefruit'], flags: [] } },
+    { id: 'pack_starbucks', branch: 'menu', name: '星巴克菜单', cost: 1600, prereq: ['tea_adv', 'tea_special', 'milk_plant', 'foam_tech', 'syrup_flavor'], unlocks: { ingredients: [], drinks: ['sb_black_tea_latte', 'sb_matcha_frap', 'sb_caramel_macchiato', 'sb_vanilla_latte', 'sb_oat_latte', 'sb_mocha', 'sb_peach_shaker', 'sb_berry_shaker', 'sb_matcha_latte', 'sb_osmanthus_latte', 'sb_coconut_latte', 'sb_cocoa_frap'], flags: [] } },
+    { id: 'pack_coco', branch: 'menu', name: 'CoCo都可菜单', cost: 1000, prereq: ['tea_adv', 'topping_classic', 'fruit_tropical'], unlocks: { ingredients: [], drinks: ['coco_milk_tea', 'coco_pearl_milk', 'coco_pudding', 'coco_taro_boba', 'coco_taro_barley', 'coco_lemon', 'coco_mango_latte', 'coco_strawberry', 'coco_double', 'coco_redbean_mochi', 'coco_caramel', 'coco_coconut_jelly'], flags: [] } },
+    { id: 'pack_hushang', branch: 'menu', name: '沪上阿姨菜单', cost: 1300, prereq: ['tea_adv', 'tea_special', 'milk_dairy', 'fruit_premium', 'topping_craft'], unlocks: { ingredients: [], drinks: ['hushang_blood_rice', 'hushang_taro_boba', 'hushang_mango_sago', 'hushang_grape_cheese', 'hushang_coconut_latte', 'hushang_lemon_tea', 'hushang_strawberry_boba', 'hushang_peach_oolong', 'hushang_matcha_cheese', 'hushang_brown_sugar', 'hushang_coconut_jelly', 'hushang_cocoa_taro'], flags: [] } },
+    { id: 'pack_mixue', branch: 'menu', name: '蜜雪冰城菜单', cost: 900, prereq: ['tea_adv', 'fruit_tropical', 'milk_plant'], unlocks: { ingredients: [], drinks: ['mixue_lemonade', 'mixue_pearl_milk', 'mixue_coconut_jelly', 'mixue_orange', 'mixue_strawberry_shake', 'mixue_peach_four', 'mixue_matcha_shake', 'mixue_brown_sugar', 'mixue_grape_boba', 'mixue_redbean', 'mixue_pudding', 'mixue_green_grape'], flags: [] } },
+    { id: 'pack_chabaidao', branch: 'menu', name: '茶百道菜单', cost: 1400, prereq: ['tea_adv', 'tea_special', 'foam_tech', 'fruit_premium', 'topping_classic'], unlocks: { ingredients: [], drinks: ['chabaidao_mango', 'chabaidao_soy', 'chabaidao_taro', 'chabaidao_grape', 'chabaidao_strawberry', 'chabaidao_matcha', 'chabaidao_osmanthus', 'chabaidao_coconut_peach', 'chabaidao_boba', 'chabaidao_caramel', 'chabaidao_green_grape', 'chabaidao_grapefruit'], flags: [] } },
     { id: 'permit_staff', branch: 'business', name: '招聘许可', cost: 500, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['staffHiring'], staffSlots: 0 } },
     { id: 'staff_cap1', branch: 'business', name: '扩招许可', cost: 700, prereq: ['permit_staff'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap1'], staffSlots: 2 } },
     { id: 'staff_cap2', branch: 'business', name: '员工宿舍', cost: 1100, prereq: ['staff_cap1'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap2'], staffSlots: 2 } },
@@ -516,7 +632,10 @@
       errorAccuracyWeight: 0.035,
       errorMin: 0.01,
       errorMax: 0.20,
-      staminaPerOrder: 2
+      staminaPerOrder: 2,
+      // 熟练度成长：1→2 需要 40 经验，之后每级递增；工作一次加对应岗位经验。
+      xpThresholds: [0, 40, 100, 180, 280],
+      xp: { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 }
     },
     // 外卖
     delivery: {
@@ -530,6 +649,18 @@
       riderSpeed: 1.0,
       platformRatingMin: 1,
       platformRatingMax: 5
+    },
+    // 银行：小额周转 / 经营贷 / 扩张贷。利息为期内固定费率。
+    bank: {
+      creditLimit: 16000,
+      maxLoans: 3,
+      offers: [
+        { id: 'small', name: '小额周转', amount: 2000, termDays: 7, rate: 0.03 },
+        { id: 'business', name: '经营贷', amount: 5000, termDays: 14, rate: 0.06 },
+        { id: 'expand', name: '扩张贷', amount: 8000, termDays: 21, rate: 0.09 }
+      ],
+      overduePenalty: 0.03,
+      overdueDays: 3
     },
     // 设备
     equipment: { maxLevel: 3 },
@@ -554,6 +685,7 @@
     rep: 60,
     day: 1,
     phase: 'prep',
+    shopName: '半糖日常',
     clockMinute: 480,
     weatherId: 'sunny',
     eventId: null,
@@ -564,7 +696,10 @@
     menu: ['grape', 'strawberry', 'boba', 'boya'].map(initialMenuEntry),
     flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
     staff: { max: 6, roster: [], candidates: [], lastRefreshDay: 0 },
-    platforms: { blue: { enabled: false, rating: 5.0 }, yellow: { enabled: false, rating: 5.0 } },
+    platforms: {
+      blue: { enabled: false, rating: 5.0, riderMode: 'platform' },
+      yellow: { enabled: false, rating: 5.0, riderMode: 'platform' }
+    },
     settings: { sound: true, motion: true }
   };
 

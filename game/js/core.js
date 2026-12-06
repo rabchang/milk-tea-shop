@@ -35,6 +35,10 @@
   const MAX_LOANS = num(B.maxDebtLoans, 4);
   const LOAN_AMOUNT = num(B.loanAmount, 500);
   const LOAN_INTEREST = num(B.loanInterest, 0.05);
+  const BANK = B.bank || {};
+  const BANK_OFFERS = Array.isArray(BANK.offers) ? BANK.offers : [];
+  const STAFF_XP = B.staff && B.staff.xp ? B.staff.xp : { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 };
+  const STAFF_XP_THRESHOLDS = B.staff && Array.isArray(B.staff.xpThresholds) ? B.staff.xpThresholds : [0, 40, 100, 180, 280];
   const STATIONS = ['tea', 'pearl', 'steam', 'fruit', 'foam'];
   const STATION_NAMES = { tea:'茶炉', pearl:'珍珠锅', steam:'蒸锅', fruit:'水果台', foam:'奶盖台' };
   const MILK_IDS = ['fresh', 'thick', 'coconut', 'oat'];
@@ -124,6 +128,7 @@
       rngCursor: 0,
       day: 1,
       phase: 'prep',
+      shopName: (D.INITIAL && D.INITIAL.shopName) || '半糖日常',
       cash: START_CASH,
       debt: 0,
       rep: 60,
@@ -142,18 +147,20 @@
       campaigns: [],
       staff: { roster: [], candidates: [], max: 6, lastRefreshDay: 0 },
       platforms: {
-        blue: { enabled: false, rating: 5.0 },
-        yellow: { enabled: false, rating: 5.0 }
+        blue: { enabled: false, rating: 5.0, riderMode: 'platform' },
+        yellow: { enabled: false, rating: 5.0, riderMode: 'platform' }
       },
+      bank: { loans: [], nextId: 1 },
       orders: [],
       nextOrderId: 1,
       service: { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0 },
-      closing: { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0 },
+      closing: { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0 },
       stats: {
         served: 0, lost: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
         reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0,
         wasteCups: 0, prepCost: 0, serveCost: 0, wages: 0, platformFees: 0,
         orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
+        stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
         history: []
       },
       totals: { served: 0, revenue: 0, profit: 0, losses: 0, days: 0 },
@@ -174,6 +181,14 @@
       }
     }
     return s;
+  }
+
+  function setShopName(state, name) {
+    const clean = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (clean.length < 2) return { ok: false, reason: '店名至少 2 个字' };
+    if (clean.length > 12) return { ok: false, reason: '店名最多 12 个字' };
+    state.shopName = clean;
+    return { ok: true, shopName: clean };
   }
 
   // ---------------------------------------------------------------
@@ -509,6 +524,7 @@
         collectPrepTask(state, task.id);
         s.status = 'working';
         s.stamina = clamp(s.stamina - 1, 0, 100);
+        addStaffXp(state, s, 'prep', num(STAFF_XP.prep, 6));
       } else if (s.status === 'working') {
         s.status = 'idle';
       }
@@ -716,6 +732,12 @@
     if (!d) return null;
     const target = targetForDrink(spec.drinkId, spec.custom);
     if (spec.custom && spec.custom.extraTopping) target.extraTopping = spec.custom.extraTopping;
+    // Stock can run dry between planning and arrival. That customer cannot
+    // order this drink and counts as a stock-out loss at day close.
+    if (!canConsumeCup(state, target).ok) {
+      recordStockout(state, spec.drinkId, spec.type);
+      return null;
+    }
     const type = spec.type === 'delivery' ? 'delivery' : 'walkin';
     const order = {
       id: 'o' + (state.nextOrderId++),
@@ -744,6 +766,8 @@
       packRemaining: 0,
       deliveryRemaining: 0,
       riderId: null,
+      riderMode: null,
+      riderFallback: false,
       late: false,
       packed: false
     };
@@ -754,13 +778,27 @@
     if (spec.groupbuy) state.stats.campaignOrders++;
     return order;
   }
+  function recordStockout(state, drinkId, type) {
+    const d = drinkDef(drinkId);
+    if (!d) return;
+    const entry = menuEntry(state, drinkId);
+    const price = type === 'delivery'
+      ? num(entry && entry.deliveryPrice, d.price + 2)
+      : num(entry && entry.price, d.price);
+    state.stats.stockoutLost = num(state.stats.stockoutLost, 0) + 1;
+    state.stats.stockoutRevenue = num(state.stats.stockoutRevenue, 0) + price;
+    state.stats.stockoutByDrink = state.stats.stockoutByDrink || {};
+    state.stats.stockoutByDrink[drinkId] = num(state.stats.stockoutByDrink[drinkId], 0) + 1;
+    // A customer who wanted this drink leaves; count the lost visit once.
+    state.stats.lost = num(state.stats.lost, 0) + 1;
+  }
   function chooseDrink(state, type) {
     const menu = activeMenu(state);
     if (!menu.length) return null;
     const entries = menu.map(m => {
       const d = drinkDef(m.drinkId);
       const price = type === 'delivery' ? m.deliveryPrice : m.price;
-      return { value: m, weight: priceAttract(price, d.price) * (isDrinkMakeable(state, m.drinkId) ? 1 : .55) };
+      return { value: m, weight: priceAttract(price, d ? d.price : price) };
     });
     return pickWeighted(state, entries);
   }
@@ -768,7 +806,16 @@
     const entry = chooseDrink(state, type);
     if (!entry) return null;
     const d = drinkDef(entry.drinkId);
+    if (!isDrinkMakeable(state, entry.drinkId)) {
+      recordStockout(state, entry.drinkId, type);
+      return null;
+    }
     const custom = customizationFor(state, d, type);
+    const target = targetForDrink(entry.drinkId, custom);
+    if (!canConsumeCup(state, target).ok) {
+      recordStockout(state, entry.drinkId, type);
+      return null;
+    }
     const total = state.service.plan.length || 1;
     const at = OPEN_MIN + 5 + Math.floor(rand(state) * 555);
     return {
@@ -955,6 +1002,39 @@
     if (staff.role === station) return clamp(Math.round(num(staff.accuracy, num(staff.speed, 3))), 1, 5);
     return 1;
   }
+  function staffXp(staff, station) {
+    return Math.max(0, Math.round(num(staff && staff.xp && staff.xp[station], 0)));
+  }
+  function staffSkillProgress(staff, station) {
+    const skill = staffSkill(staff, station);
+    const xp = staffXp(staff, station);
+    const next = skill >= 5 ? null : num(STAFF_XP_THRESHOLDS[skill], 0);
+    const prev = skill <= 1 ? 0 : num(STAFF_XP_THRESHOLDS[skill - 1], 0);
+    return {
+      skill, xp, next, prev,
+      pct: next == null ? 1 : clamp((xp - prev) / Math.max(1, next - prev), 0, 1)
+    };
+  }
+  function addStaffXp(state, staff, station, amount) {
+    if (!staff) return null;
+    if (!staff.xp || typeof staff.xp !== 'object') staff.xp = {};
+    const gain = Math.max(0, num(amount, 0));
+    const before = staffSkill(staff, station);
+    const xp = staffXp(staff, station) + gain;
+    staff.xp[station] = xp;
+    let skill = before;
+    while (skill < 5 && xp >= num(STAFF_XP_THRESHOLDS[skill], 0)) skill++;
+    if (skill !== before) {
+      staff.skills = staff.skills || {};
+      staff.skills[station] = skill;
+      if (station === 'maker') {
+        staff.speed = skill;
+        staff.accuracy = skill;
+      }
+      return { staff, station, from: before, to: skill };
+    }
+    return null;
+  }
 
   function refreshCandidates(state) {
     if (state.staff.lastRefreshDay === state.day) return state.staff.candidates;
@@ -1006,6 +1086,7 @@
     state.staff.roster.push({
       id: 'staff' + (++staffSeq), name: c.name, role: c.role,
       roleName: c.roleName, skills, speed: skills.maker, accuracy: skills.maker,
+      xp: { prep: 0, maker: 0, packer: 0, rider: 0, manager: 0 },
       wage: c.wage, stamina: 100, station: 'none', stations: [], status: 'idle',
       glyph: c.glyph, color: c.color
     });
@@ -1084,6 +1165,95 @@
     state.closing.wages = wages;
     state.stats.wages = wages;
     return wages;
+  }
+
+  // ---------------------------------------------------------------
+  // bank
+  // ---------------------------------------------------------------
+  function bankLoans(state) {
+    if (!state.bank || !Array.isArray(state.bank.loans)) state.bank = { loans: [], nextId: 1 };
+    return state.bank.loans;
+  }
+  function bankOutstanding(state) {
+    return bankLoans(state).reduce((sum, loan) => sum + Math.max(0, num(loan.total, 0)), 0);
+  }
+  function bankCreditLimit(state) {
+    return Math.max(0, num(BANK.creditLimit, 12000));
+  }
+  function bankLoanOptions(state) {
+    const outstanding = bankOutstanding(state);
+    const count = bankLoans(state).length;
+    const maxLoans = Math.max(1, num(BANK.maxLoans, 3));
+    return BANK_OFFERS.map(offer => {
+      const total = Math.round(offer.amount * (1 + num(offer.rate, 0)) * 100) / 100;
+      const dueDay = state.day + Math.max(1, num(offer.termDays, 7));
+      let reason = '';
+      if (!['prep', 'service', 'closing'].includes(state.phase)) reason = '现在不能办理';
+      else if (count >= maxLoans) reason = '同时在贷笔数已满';
+      else if (outstanding + offer.amount > bankCreditLimit(state)) reason = '超出授信额度';
+      return {
+        ...offer, total, dueDay,
+        canTake: !reason, reason
+      };
+    });
+  }
+  function takeBankLoan(state, offerId) {
+    if (!['prep', 'service', 'closing'].includes(state.phase)) return { ok: false, reason: '现在不能办理' };
+    if (!Array.isArray(state.bank.loans)) state.bank = { loans: [], nextId: 1 };
+    const options = bankLoanOptions(state);
+    const offer = options.find(x => x.id === offerId);
+    if (!offer) return { ok: false, reason: '没有这个贷款产品' };
+    if (!offer.canTake) return { ok: false, reason: offer.reason || '暂时不能办理' };
+    const id = 'bank' + (state.bank.nextId || 1);
+    state.bank.nextId = (state.bank.nextId || 1) + 1;
+    const loan = {
+      id, offerId: offer.id, name: offer.name,
+      amount: offer.amount, total: offer.total,
+      rate: offer.rate, termDays: offer.termDays,
+      startDay: state.day, dueDay: offer.dueDay,
+      overdue: false
+    };
+    state.bank.loans.push(loan);
+    state.cash += offer.amount;
+    state.debt += offer.total;
+    return { ok: true, loan };
+  }
+  function repayBankLoan(state, loanId) {
+    const loan = bankLoans(state).find(x => x.id === loanId);
+    if (!loan) return { ok: false, reason: '贷款不存在' };
+    const total = Math.max(0, num(loan.total, 0));
+    if (state.cash < total) return { ok: false, reason: '现金不足，无法还清这笔贷款' };
+    state.cash -= total;
+    state.debt = Math.max(0, state.debt - total);
+    state.bank.loans = bankLoans(state).filter(x => x.id !== loanId);
+    return { ok: true, repaid: total };
+  }
+  function settleBankLoans(state) {
+    let repaid = 0;
+    let overdue = 0;
+    const overduePenalty = Math.max(0, num(BANK.overduePenalty, .03));
+    const addDays = Math.max(1, num(BANK.overdueDays, 3));
+    const remaining = [];
+    for (const loan of bankLoans(state)) {
+      if (loan.dueDay > state.day) { remaining.push(loan); continue; }
+      const total = Math.max(0, num(loan.total, 0));
+      if (state.cash >= total) {
+        state.cash -= total;
+        state.debt = Math.max(0, state.debt - total);
+        repaid += total;
+      } else {
+        const extra = Math.max(1, Math.round(total * overduePenalty));
+        loan.total = total + extra;
+        loan.overdue = true;
+        loan.dueDay = state.day + addDays;
+        state.debt += extra;
+        state.rep = clamp(state.rep - 2, 0, 100);
+        overdue++;
+        remaining.push(loan);
+      }
+    }
+    state.bank.loans = remaining;
+    return { repaid: Math.round(repaid * 100) / 100, overdue };
   }
   function makeComplexity(target) {
     let n = 0;
@@ -1167,6 +1337,7 @@
     order.quality = consume.quality;
     order.staffId = null;
     staff.status = 'idle';
+    addStaffXp(state, staff, 'maker', num(STAFF_XP.maker, 12));
     staff.stamina = clamp(staff.stamina - 2, 0, 100);
     if (staff.stamina <= 0) staff.status = 'break';
     state.cash -= serveExtrasCost(state, made.cup, order.type === 'delivery');
@@ -1231,6 +1402,8 @@
         if (o.packRemaining <= 0) {
           o.packed = true;
           o.status = 'delivering';
+          const packer = state.staff.roster.find(s => staffOn(s, 'packer'));
+          if (packer) addStaffXp(state, packer, 'packer', num(STAFF_XP.packer, 8));
           assignDelivery(state, o);
         }
       }
@@ -1240,24 +1413,39 @@
       }
     }
   }
+  function setPlatformRiderMode(state, id, mode) {
+    if (!['blue', 'yellow'].includes(id)) return { ok: false, reason: '未知平台' };
+    if (!['platform', 'self'].includes(mode)) return { ok: false, reason: '未知配送方式' };
+    if (!state.platforms[id]) return { ok: false, reason: '平台不存在' };
+    state.platforms[id].riderMode = mode;
+    return { ok: true };
+  }
   function assignDelivery(state, order) {
-    const rider = state.staff.roster.find(s => staffOn(s, 'rider') && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
+    const mode = order.platform && state.platforms[order.platform] ? state.platforms[order.platform].riderMode : 'platform';
+    let rider = null;
+    if (mode === 'self') {
+      rider = state.staff.roster.find(s => staffOn(s, 'rider') && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
+    }
     if (rider) {
       order.riderId = rider.id;
+      order.riderMode = 'self';
       rider.status = 'working';
       const skill = staffSkill(rider, 'rider');
       order.deliveryRemaining = 20 / (0.75 + skill * .1) / equipmentEffects(state).deliverySpeed;
       order.riderName = rider.name;
     } else {
       order.riderId = 'platform';
+      order.riderMode = 'platform';
       order.riderName = '平台骑手';
+      order.riderFallback = mode === 'self';
       order.deliveryRemaining = 24 + rand(state) * 12;
     }
   }
   function completeDelivery(state, order) {
     const p = order.platform ? state.platforms[order.platform] : null;
-    const platformFee = p ? order.price * (order.platform === 'blue' ? .15 : .18) : 0;
-    const riderFee = order.riderId === 'platform' ? 3 : 0;
+    const cfg = B.delivery || {};
+    const platformFee = p ? order.price * (order.platform === 'blue' ? num(cfg.blueFee, .15) : num(cfg.yellowFee, .18)) : 0;
+    const riderFee = order.riderId === 'platform' ? num(cfg.platformRiderFee, 3) : 0;
     order.status = 'done';
     order.reviewAt = now(state);
     // reviewOrder() adds the drink price and tip. Here we only settle the
@@ -1273,7 +1461,11 @@
       p.rating = clamp(r * .9 + 5 * .1, 1, 5);
     }
     const rider = state.staff.roster.find(s => s.id === order.riderId);
-    if (rider) { rider.status = 'idle'; rider.stamina = clamp(rider.stamina - 1, 0, 100); }
+    if (rider) {
+      rider.status = 'idle';
+      rider.stamina = clamp(rider.stamina - 1, 0, 100);
+      addStaffXp(state, rider, 'rider', num(STAFF_XP.rider, 10));
+    }
     reviewOrder(state, order);
   }
 
@@ -1347,6 +1539,8 @@
       wasteCost: 0,
       leftovers: remaining,
       loans: 0,
+      bankRepaid: 0,
+      bankOverdue: 0,
       completedAt: now(state)
     };
     return { ok: true, closing: state.closing };
@@ -1383,6 +1577,13 @@
     const rent = num(state.closing.rent, RENT);
     state.cash -= wages + rent;
     state.stats.wages = wages;
+    // Bank loans due today are debited before emergency financing; if cash is
+    // short, they roll over with a penalty instead of silently disappearing.
+    const bankSettle = settleBankLoans(state);
+    state.closing.bankRepaid = bankSettle.repaid;
+    state.closing.bankOverdue = bankSettle.overdue;
+    // manager experience: one settlement per day.
+    state.staff.roster.filter(s => staffOn(s, 'manager')).forEach(s => addStaffXp(state, s, 'manager', num(STAFF_XP.manager, 5)));
     // emergency loans
     let loans = 0;
     while (state.cash < 0 && loans < MAX_LOANS) {
@@ -1400,6 +1601,12 @@
       prepCost: state.stats.prepCost, serveCost: state.stats.serveCost,
       platformFees: state.stats.platformFees,
       served: state.stats.served, lost: state.stats.lost,
+      stockoutLost: num(state.stats.stockoutLost, 0),
+      stockoutRevenue: num(state.stats.stockoutRevenue, 0),
+      stockoutByDrink: state.stats.stockoutByDrink || {},
+      bankRepaid: bankSettle.repaid,
+      bankOverdue: bankSettle.overdue,
+      bankDebt: bankOutstanding(state),
       reviews: state.stats.reviews.slice(0, 8), rep: state.rep,
       stars: starsForRep(state.rep), loans, debt: state.debt,
       wasteChoice: state.closing.wasteChoice,
@@ -1429,12 +1636,13 @@
     state.prepTasks = [];
     state.orders = [];
     state.service = { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0 };
-    state.closing = { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0 };
+    state.closing = { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0, bankOverdue: 0 };
     state.stats = {
       served: 0, lost: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
       reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0,
       wasteCups: 0, prepCost: 0, serveCost: 0, wages: 0, platformFees: 0,
       orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
+      stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
       history: state.stats.history || []
     };
     state.campaigns.forEach(c => c.daysLeft--);
@@ -1511,6 +1719,7 @@
       if (num(raw.v, 0) !== 2) return null;
       const s = raw;
       s.day = clamp(num(s.day, 1), 1, 999);
+      s.shopName = typeof s.shopName === 'string' && s.shopName.trim() ? s.shopName.trim().slice(0, 12) : ((D.INITIAL && D.INITIAL.shopName) || '半糖日常');
       s.cash = Math.max(-99999, num(s.cash, START_CASH));
       s.debt = Math.max(0, num(s.debt, 0));
       s.rep = clamp(num(s.rep, 60), 0, 100);
@@ -1548,6 +1757,7 @@
         return {
           ...x,
           skills,
+          xp: Object.assign({ prep:0, maker:0, packer:0, rider:0, manager:0 }, x.xp || {}),
           stations,
           speed: clamp(num(x.speed, skills.maker), 1, 5),
           accuracy: clamp(num(x.accuracy, skills.maker), 1, 5),
@@ -1562,7 +1772,17 @@
         s.platforms[id] = s.platforms[id] || { enabled: false, rating: 5 };
         s.platforms[id].enabled = !!s.platforms[id].enabled;
         s.platforms[id].rating = clamp(num(s.platforms[id].rating, 5), 1, 5);
+        s.platforms[id].riderMode = ['platform', 'self'].includes(s.platforms[id].riderMode) ? s.platforms[id].riderMode : 'platform';
       }
+      s.bank = s.bank && typeof s.bank === 'object' ? s.bank : { loans: [], nextId: 1 };
+      s.bank.loans = Array.isArray(s.bank.loans) ? s.bank.loans.filter(x => x && x.id).slice(0, 8).map(x => ({
+        id: String(x.id), offerId: String(x.offerId || ''), name: String(x.name || '银行贷款'),
+        amount: Math.max(0, num(x.amount, 0)), total: Math.max(0, num(x.total, 0)),
+        rate: Math.max(0, num(x.rate, 0)), termDays: Math.max(1, num(x.termDays, 7)),
+        startDay: clamp(num(x.startDay, s.day), 1, 999), dueDay: clamp(num(x.dueDay, s.day + 7), 1, 9999),
+        overdue: !!x.overdue
+      })) : [];
+      s.bank.nextId = Math.max(1, num(s.bank.nextId, 1));
       s.weatherId = (WEATHERS.find(w => w.id === s.weatherId) ? s.weatherId : (WEATHERS[0]?.id || 'sunny'));
       s.eventId = EVENTS.find(e => e.id === s.eventId) ? s.eventId : null;
       s.flags = Object.assign({ tutorialDone:false, endingSeen:false, staffHiring:false, staffCap1:false, staffCap2:false, platformBlue:false, platformYellow:false }, s.flags || {});
@@ -1581,9 +1801,14 @@
         served:0, lost:0, revenue:0, tips:0, perfect:0, good:0, bad:0,
         reviews:[], totalWait:0, byDrink:{}, deliveries:0, lateDeliveries:0,
         wasteCups:0, prepCost:0, serveCost:0, wages:0, platformFees:0,
-        orders:0, walkinOrders:0, deliveryOrders:0, campaignOrders:0, history:[]
+        orders:0, walkinOrders:0, deliveryOrders:0, campaignOrders:0,
+        stockoutLost:0, stockoutRevenue:0, stockoutByDrink:{}, history:[]
       };
       s.stats = Object.assign(sd, s.stats || {});
+      if (!s.stats.stockoutByDrink || typeof s.stats.stockoutByDrink !== 'object') s.stats.stockoutByDrink = {};
+      s.stats.stockoutLost = Math.max(0, num(s.stats.stockoutLost, 0));
+      s.stats.stockoutRevenue = Math.max(0, num(s.stats.stockoutRevenue, 0));
+      s.closing = Object.assign({ wasteChoice:null, wages:0, rent:RENT, wasteCost:0, leftovers:0, loans:0, bankRepaid:0, bankOverdue:0 }, s.closing || {});
       if (!Array.isArray(s.stats.reviews)) s.stats.reviews = [];
       s.stats.reviews = s.stats.reviews.slice(0, 60);
       s.stats.history = Array.isArray(s.stats.history) ? s.stats.history.slice(-100) : [];
@@ -1611,6 +1836,8 @@
   return {
     newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade,
     refreshCandidates, hireStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
+    setShopName, bankLoanOptions, takeBankLoan, repayBankLoan, bankOutstanding, setPlatformRiderMode,
+    staffSkillProgress, addStaffXp,
     startPrepTask, collectPrepTask, availableServings, consumeCup, expireBatches,
     prepTaskProgress, prepTaskStatus, prepStationFor, stationCapacity,
     setPrice, toggleMenuDrink, addCampaign, removeCampaign,

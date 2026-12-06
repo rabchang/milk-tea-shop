@@ -400,11 +400,16 @@
     const profit = Number(S.profit != null ? S.profit : revenue + tips - costs) || 0;
     const loans = Number(S.loans || 0);
     const debt = Number(S.debt != null ? S.debt : state.debt) || 0;
+    const stockoutLost = Number(S.stockoutLost != null ? S.stockoutLost : stats.stockoutLost) || 0;
+    const stockoutRevenue = Number(S.stockoutRevenue != null ? S.stockoutRevenue : stats.stockoutRevenue) || 0;
+    const bankRepaid = Number(S.bankRepaid != null ? S.bankRepaid : (state.closing && state.closing.bankRepaid)) || 0;
+    const bankOverdue = Number(S.bankOverdue != null ? S.bankOverdue : (state.closing && state.closing.bankOverdue)) || 0;
+    const bankDebt = Number(S.bankDebt != null ? S.bankDebt : 0) || 0;
     const wasteChoice = S.wasteChoice || (state.closing && state.closing.wasteChoice);
     const isLastDay = Number(state.day) >= 15;
     return '<div class="receipt-card">' +
       '<div class="receipt-head">' +
-        '<div><span class="receipt-shop">半糖日常 · MILK TEA</span>' +
+        '<div><span class="receipt-shop">' + esc(state.shopName || '半糖日常') + ' · MILK TEA</span>' +
           '<h2>第 ' + esc(S.day || state.day) + ' 天 · 日结单</h2>' +
           '<p>' + esc(weatherName(state.weatherId)) + ' · 营业结束</p></div>' +
         '<span class="receipt-stamp">已结算</span>' +
@@ -420,8 +425,12 @@
         '<div class="rline"><span>员工工资</span><b>' + esc(fmtMoney(-wages)) + '</b></div>' +
         '<div class="rline"><span>房租</span><b>' + esc(fmtMoney(-rent)) + '</b></div>' +
         '<div class="rline"><span>废料处理（' + esc(wasteChoice === 'recycle' ? '分类回收' : '直接丢弃') + '）</span><b>' + esc(fmtMoney(-wasteCost)) + '</b></div>' +
+        (stockoutLost > 0 ? '<div class="rline"><span>缺料未能下单 · ' + esc(stockoutLost) + ' 位</span><b>约 ' + esc(fmtMoney(stockoutRevenue)) + '</b></div>' : '') +
         '<div class="rline total"><span>今日净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         (loans > 0 ? '<div class="rline"><span>应急借款 · ' + esc(loans) + ' 笔</span><b>+' + esc(fmtMoney(loans * 500)) + '</b></div>' : '') +
+        (bankRepaid > 0 ? '<div class="rline"><span>银行还款</span><b>' + esc(fmtMoney(-bankRepaid)) + '</b></div>' : '') +
+        (bankOverdue > 0 ? '<div class="rline"><span>银行贷款逾期</span><b class="is-warn">' + esc(bankOverdue) + ' 笔</b></div>' : '') +
+        (bankDebt > 0 ? '<div class="rline muted"><span>银行贷款余额</span><b>' + esc(fmtMoney(bankDebt)) + '</b></div>' : '') +
         '<div class="rline muted"><span>现金余额</span><b>' + esc(fmtMoney(state.cash)) + '</b></div>' +
         '<div class="rline muted"><span>债务</span><b>' + esc(fmtMoney(-debt)) + '</b></div>' +
       '</div>' +
@@ -441,6 +450,7 @@
     const deliveries = Number(stats.deliveries) || 0;
     const lateDeliveries = Number(stats.lateDeliveries) || 0;
     const wasteCups = Number(stats.wasteCups) || 0;
+    const stockoutLost = Number(S.stockoutLost != null ? S.stockoutLost : stats.stockoutLost) || 0;
     const isLastDay = Number(state.day) >= 15;
     const nextLabel = isLastDay ? '查看 15 天结局 →' : '下一天 · 第 ' + (Number(state.day) + 1) + ' 天 →';
     const tips = [
@@ -456,6 +466,7 @@
         '<div class="settle-stats">' +
           '<div class="settle-stat"><span>完成订单</span><b>' + esc(served) + '</b><em>杯</em></div>' +
           '<div class="settle-stat"><span>流失客人</span><b>' + esc(lost) + '</b><em>位</em></div>' +
+          '<div class="settle-stat"><span>缺料流失</span><b>' + esc(stockoutLost) + '</b><em>位</em></div>' +
           '<div class="settle-stat"><span>外卖完成</span><b>' + esc(deliveries) + '</b><em>单</em>' + (lateDeliveries ? '<em>超时 ' + esc(lateDeliveries) + '</em>' : '') + '</div>' +
           '<div class="settle-stat"><span>做废的杯子</span><b>' + esc(wasteCups) + '</b><em>杯</em></div>' +
           '<div class="settle-stat"><span>平均评分</span><b>' + esc(rv.avg ? rv.avg.toFixed(1) : '—') + '</b><em>星</em></div>' +
@@ -496,7 +507,8 @@
     const losses = Number(totals.losses) || 0;
     const platform = platformScore(state);
     const avgStars = starsForRep(state.rep);
-    const story = GRADE_STORY[grade] || GRADE_STORY.C + '在 15 天里，你把这家街角小店撑了下来。';
+    const story = (GRADE_STORY[grade] || GRADE_STORY.C + '在 15 天里，你把这家街角小店撑了下来。')
+      .replace(/半糖日常/g, state.shopName || '半糖日常');
     const stat = function (label, value, unit) {
       return '<div class="cert-stat"><span>' + esc(label) + '</span><b>' + esc(value) + '</b>' + (unit ? '<em>' + esc(unit) + '</em>' : '') + '</div>';
     };
