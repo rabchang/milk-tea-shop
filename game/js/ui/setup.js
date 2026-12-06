@@ -492,9 +492,11 @@
   function renderPrep(s) {
     const tasks = s.prepTasks || [];
     const stationHTML = PREP_STATIONS.map(st => renderStation(s, st)).join('');
+    const prepStaff = (s.staff && s.staff.roster ? s.staff.roster : []).filter(x => staffStationsOf(x).includes('prep')).length;
     let batchTotal = 0;
     (s.batches || []).forEach(b => { batchTotal += num(b.servings, 0); });
     return '<div class="setup-stack">' +
+      (prepStaff ? '<div class="setup-callout">备料工在岗：在售原料余量低于 3 份时会自动补一锅，做好后自动收取；每名备料工每个时段最多开一单。</div>' : '') +
       '<div class="setup-stations">' + stationHTML + '</div>' +
       '<div class="setup-grid-2">' +
         '<section class="setup-card">' +
@@ -1065,6 +1067,24 @@
       ? '<div class="setup-candidates">' + roster.map(st => renderRosterPerson(s, st)).join('') + '</div>'
       : '<div class="empty-hint">还没招人。</div>';
 
+    const tempMult = num((data().BALANCE || {}).staff && (data().BALANCE || {}).staff.tempWageMult, 0.72);
+    const tempRoles = list('STAFF_ROLES').map(role => {
+      const wage = Math.max(50, Math.round(num(role.baseWage, 150) * tempMult));
+      const disabled = roster.length >= maxStaff;
+      return '<button type="button" class="setup-temp-role" data-act="hire-temp" data-role="' + esc(role.id) + '"' +
+        (disabled ? ' disabled title="员工已满"' : '') + '>' +
+        '<span class="setup-temp-glyph" style="background:' + esc(role.color) + '">' + esc(role.glyph) + '</span>' +
+        '<b>' + esc(role.name) + '</b><em>当日 ' + coin(wage) + '</em></button>';
+    }).join('');
+    const tempCard = hiring
+      ? '<section class="setup-card setup-temp-card">' +
+          '<header class="setup-card-head"><div><p class="eyebrow">PART-TIME</p><h3>临时兼职</h3></div>' +
+            '<span class="setup-badge">当日有效 · 日结扣薪</span></header>' +
+          '<p class="setup-note">不占候选名额，当天到岗、当天离开；熟练度低于正式员工，岗位满员时会先待命。</p>' +
+          '<div class="setup-temp-grid">' + tempRoles + '</div>' +
+        '</section>'
+      : '';
+
     const caps = STAFF_CAP_STATIONS.map(station => {
       const cap = core().stationCapacity ? num(core().stationCapacity(s, station), 1) : 1;
       const used = roster.filter(x => x.station === station).length;
@@ -1078,6 +1098,7 @@
     return '<div class="setup-stack">' +
       permitBanner +
       '<div class="setup-callout">店员可以身兼数职，熟练度各不相同；点技能可换岗。</div>' +
+      tempCard +
       candidatesHTML +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">ROSTER</p><h3>花名册</h3></div>' +
@@ -1178,6 +1199,7 @@
       '<div class="setup-person-main">' +
         '<div class="setup-person-name"><b>' + esc(person.name) + '</b>' +
           '<span class="setup-role">' + esc(person.roleName || roleLabel(person.role)) + '</span>' +
+          (person.temporary ? '<span class="setup-role setup-role-temp">兼职</span>' : '') +
           '<span class="setup-status is-' + esc(status) + '">' + esc(STATUS_LABEL[status] || status) + '</span></div>' +
         '<div class="setup-person-stats">' +
           '<span>速度 ' + esc(num(person.speed, 0)) + '/5 ' + pipsHtml(person.speed, 5) + '</span>' +
@@ -1349,6 +1371,7 @@
       case 'buy-research': doBuyResearch(s, ds); return;
       case 'upgrade-equipment': doUpgradeEquipment(s, ds); return;
       case 'refresh-candidates': doRefreshCandidates(s); return;
+      case 'hire-temp': doHireTemp(s, ds); return;
       case 'hire': doHire(s, ds); return;
       case 'assign-staff': doAssignStaff(s, ds); return;
       case 'assign-skill': doAssignStaff(s, ds); return;
@@ -1480,6 +1503,12 @@
     const count = result.candidates ? result.candidates.length : 0;
     if (!count) { failed('今天没人来了，明天再看'); return; }
     succeeded(result.free ? '来了 ' + count + ' 位候选' : '付 ' + coin(result.cost) + '，来了 ' + count + ' 位候选');
+  }
+
+  function doHireTemp(s, ds) {
+    const result = core().hireTempStaff(s, ds.role);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '临时招聘失败'); return; }
+    succeeded('临时工 ' + result.staff.name + ' 今天到岗，日结扣薪。');
   }
 
   function doHire(s, ds) {

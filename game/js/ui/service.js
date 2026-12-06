@@ -962,7 +962,8 @@
         return '<span>' + esc(ROLE_SHORT[role] || role) + ' ' + p.xp + '/' + (p.next == null ? 'MAX' : p.next) + '</span>';
       }).join('');
       return '<div class="svc-staff-card">' +
-        '<div class="svc-staff-name"><b>' + esc(s.name) + '</b><span class="chip">' + esc(roleName(s.role)) + '</span></div>' +
+        '<div class="svc-staff-name"><b>' + esc(s.name) + '</b><span class="chip">' + esc(roleName(s.role)) + '</span>' +
+          (s.temporary ? '<span class="chip">兼职</span>' : '') + '</div>' +
         '<div class="svc-staff-meta">' + esc(staffStations(s).map(x => STATION_LABEL[x] || x).join(' + ') || '未排班') + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
           (making ? ' · 在制 ' + making + ' 单' : '') + '</div>' +
         '<div class="svc-staff-skills">' + skillLine + '</div>' +

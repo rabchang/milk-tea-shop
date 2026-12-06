@@ -39,11 +39,17 @@
   const BANK_OFFERS = Array.isArray(BANK.offers) ? BANK.offers : [];
   const STAFF_XP = B.staff && B.staff.xp ? B.staff.xp : { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 };
   const STAFF_XP_THRESHOLDS = B.staff && Array.isArray(B.staff.xpThresholds) ? B.staff.xpThresholds : [0, 40, 100, 180, 280];
+  const TEMP_WAGE_MULT = Math.max(.1, num(B.staff && B.staff.tempWageMult, .72));
+  const TEMP_SKILL_MIN = clamp(num(B.staff && B.staff.tempSkillMin, 2), 1, 5);
+  const TEMP_SKILL_MAX = clamp(num(B.staff && B.staff.tempSkillMax, 4), TEMP_SKILL_MIN, 5);
+  const AUTO_PREP_BELOW = Math.max(1, num(B.staff && B.staff.autoPrepBelow, 3));
+  const AUTO_PREP_BATCHES = clamp(num(B.staff && B.staff.autoPrepBatches, 1), 1, 3);
   const STATIONS = ['tea', 'pearl', 'steam', 'fruit', 'foam'];
   const STATION_NAMES = { tea:'茶炉', pearl:'珍珠锅', steam:'蒸锅', fruit:'水果台', foam:'奶盖台' };
   const MILK_IDS = ['fresh', 'thick', 'coconut', 'oat'];
   const FOAM_IDS = ['cheese', 'milkfoam', 'cream'];
   const CUSTOMER_NAMES = ['小鹿','阿梨','夏夏','阿哲','Momo','小满','阿桃','柚子','七喜','阿布','小宇','多多','团子','阿柯','小野','橙子','阿森','露露','可可','一一','阿禾','小北','米粒','阿橘'];
+  const TEMP_NAMES = ['小北','阿柚','小满','阿桃','小野','团子','露露','阿森','可可','米粒','阿禾','一一'];
   const SHIRT_COLORS = ['#5bc6b4','#f2b441','#ef7d9a','#8fa8e8','#b9a3df','#e89176','#8ec6a2'];
   const HAIR_COLORS = ['#4a3226','#2d2420','#7a4a2e','#3c2d34','#a96c43','#1f1a17'];
   const BG_COLORS = ['#dff3ee','#fde9c9','#f7e0e6','#e7e9fb','#e4f2df','#f9e7d4'];
@@ -515,6 +521,41 @@
     state.prepTasks = state.prepTasks.filter(t => t.id !== task.id);
     return { ok: true, batch, quality };
   }
+  function menuPrepIngredientIds(state) {
+    const ids = new Set();
+    for (const entry of activeMenu(state)) {
+      const d = drinkDef(entry.drinkId);
+      if (!d) continue;
+      for (const id of cupIngredientIds(drinkTarget(d))) ids.add(id);
+    }
+    return Array.from(ids);
+  }
+  function autoStartPrepFor(state) {
+    const ids = menuPrepIngredientIds(state)
+      .map(id => {
+        const item = ing(id);
+        return {
+          id,
+          stock: availableServings(state, id),
+          station: prepStationFor(id),
+          cost: num(item?.cost, 0) * num(item?.yield, 1) * AUTO_PREP_BATCHES
+        };
+      })
+      .filter(x => x.station && x.stock < AUTO_PREP_BELOW && unlockedIngredient(state, x.id) &&
+        !state.prepTasks.some(t => t.ingredientId === x.id) &&
+        state.prepTasks.filter(t => t.station === x.station).length < prepSlots(state, x.station) &&
+        state.cash >= x.cost)
+      .sort((a, b) => a.stock - b.stock);
+    for (const item of ids) {
+      const result = startPrepTask(state, {
+        station: item.station,
+        ingredientId: item.id,
+        batches: AUTO_PREP_BATCHES
+      });
+      if (result.ok) return result;
+    }
+    return null;
+  }
   function tickPrepStaff(state) {
     const cooks = state.staff.roster.filter(s => staffOn(s, 'prep') && s.status !== 'break');
     if (!cooks.length) return;
@@ -528,6 +569,12 @@
       } else if (s.status === 'working') {
         s.status = 'idle';
       }
+    }
+    // 余料低于阈值时自动补一锅；每名备料工每个 tick 最多发起一单。
+    for (let i = 0; i < cooks.length; i++) {
+      const started = autoStartPrepFor(state);
+      if (!started) break;
+      cooks[i].status = 'working';
     }
   }
   let batchSeq = 0;
@@ -1122,6 +1169,35 @@
     state.staff.candidates.splice(candidateIndex, 1);
     return { ok: true };
   }
+  function hireTempStaff(state, roleId) {
+    if (!state.flags || !state.flags.staffHiring) return { ok: false, reason: '需要先研发「招聘许可」' };
+    if (state.phase !== 'prep') return { ok: false, reason: '临时兼职只能在开店准备时招' };
+    state.staff = state.staff || { roster: [], candidates: [], max: 6 };
+    if ((state.staff.roster || []).length >= num(state.staff.max, 6)) return { ok: false, reason: '员工已满' };
+    const role = roleDef(roleId);
+    if (!role || !STAFF_STATIONS.includes(role.station)) return { ok: false, reason: '没有这个岗位' };
+    const usedNames = new Set((state.staff.roster || []).map(s => s.name));
+    const name = TEMP_NAMES.find(n => !usedNames.has(n)) || ('兼职' + (++tempSeq));
+    const skills = {};
+    for (const id of STAFF_STATIONS) skills[id] = 1;
+    skills[role.id] = randInt(state, TEMP_SKILL_MIN, TEMP_SKILL_MAX);
+    const station = role.station;
+    const cap = stationCapacity(state, station);
+    const used = (state.staff.roster || []).filter(s => staffOn(s, station)).length;
+    const stations = used < cap ? [station] : [];
+    const staff = {
+      id: 'temp' + (++tempSeq), name, role: role.id, roleName: role.name,
+      skills, speed: skills.maker, accuracy: skills.maker,
+      xp: { prep: 0, maker: 0, packer: 0, rider: 0, manager: 0 },
+      wage: Math.max(50, Math.round(num(role.baseWage, 150) * TEMP_WAGE_MULT)),
+      stamina: 100, station: stations.length ? station : 'none', stations,
+      status: 'idle', temporary: true, hiredDay: state.day, expiresDay: state.day,
+      glyph: role.glyph, color: role.color
+    };
+    state.staff.roster.push(staff);
+    return { ok: true, staff };
+  }
+  let tempSeq = 0;
   let staffSeq = 0;
   function fireStaff(state, id) {
     const s = state.staff.roster.find(x => x.id === id);
@@ -1677,6 +1753,7 @@
     state.campaigns.forEach(c => c.daysLeft--);
     state.campaigns = state.campaigns.filter(c => c.daysLeft > 0 && c.remaining > 0);
     state.staff.roster.forEach(s => { s.stamina = 100; s.status = s.station === 'none' ? 'idle' : 'idle'; });
+    state.staff.roster = state.staff.roster.filter(s => !s.temporary);
     state.staff.lastRefreshDay = 0;
     state.staff.paidRefreshes = 0;
     state.staff.candidates = [];
@@ -1795,9 +1872,12 @@
           wage: Math.max(0, num(x.wage, 120)),
           stamina: clamp(num(x.stamina, 100), 0, 100),
           station: stations.length ? stations[stations.length - 1] : 'none',
-          status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle'
+          status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle',
+          temporary: !!x.temporary,
+          hiredDay: clamp(num(x.hiredDay, s.day), 1, 999),
+          expiresDay: clamp(num(x.expiresDay, x.hiredDay || s.day), 1, 999)
         };
-      });
+      }).filter(x => !x.temporary || x.hiredDay === s.day);
       s.platforms = s.platforms || {};
       for (const id of ['blue','yellow']) {
         s.platforms[id] = s.platforms[id] || { enabled: false, rating: 5 };
@@ -1866,7 +1946,7 @@
 
   return {
     newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade,
-    refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
+    refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, hireTempStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
     setShopName, bankLoanOptions, takeBankLoan, repayBankLoan, bankOutstanding, setPlatformRiderMode,
     staffSkillProgress, addStaffXp,
     startPrepTask, collectPrepTask, availableServings, consumeCup, expireBatches,

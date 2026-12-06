@@ -174,7 +174,7 @@ EQUIPMENT = [
 - `CAMPAIGNS`: 5 个模板，字段 `id,name,desc,channel,orderBoost,avgPriceMult,platformFee,quota,days,cost,fixedTraffic`；对应 2.5。
 - `WEATHERS`: >=5（晴/多云/小雨/热浪/降温），含 `demandMult, tagBias[]`。
 - `EVENTS`: >=8（发薪日/校园庆典/探店博主/隔壁新店/原料促销/平台团购/周末市集/气温骤变），含 `demandAdd,budgetMult,type`。
-- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:4, loanAmount:500, loanInterest:.05`；需求/评价/员工/外卖公式系数；`bank` 为三档贷款、授信与逾期参数；`staff.xp` 为岗位经验与升级门槛。
+- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:4, loanAmount:500, loanInterest:.05`；需求/评价/员工/外卖公式系数；`bank` 为三档贷款、授信与逾期参数；`staff.xp` 为岗位经验与升级门槛；`staff.tempWageMult` 控制兼职日薪，`staff.autoPrepBelow=3` 控制备料自动补料阈值。
 - `LABELS`: SUGAR（0/3/5/7/10）、ICE（none/less/normal/more）、SIZE、各 category 中文名。
 
 ## 测试要求（`game/tests/data.test.js`）

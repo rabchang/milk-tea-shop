@@ -104,6 +104,39 @@ test('candidate refresh is free on the first daily visit, then paid and escalati
   assert.match(poor.reason, /现金不足/);
 });
 
+test('temporary staff are hired for the current day and leave at next day', () => {
+  const s = C.newGame(1212);
+  s.cash = 1000;
+  s.flags.staffHiring = true;
+  const hired = C.hireTempStaff(s, 'maker');
+  assert.equal(hired.ok, true, hired.reason);
+  const temp = s.staff.roster[0];
+  assert.equal(temp.temporary, true);
+  assert.equal(temp.station, 'maker');
+  assert.ok(temp.wage > 0 && temp.wage < 180, '兼职日薪应低于正式制茶师');
+  C.closeDay(s);
+  C.settleDay(s);
+  C.nextDay(s);
+  assert.equal(s.staff.roster.some(x => x.temporary), false, '兼职次日应离店');
+});
+
+test('prep staff automatically start a batch when menu ingredient stock is below 3', () => {
+  const s = C.newGame(1213);
+  s.cash = 1000;
+  s.staff.roster = [{
+    id: 'auto-prep', name: '小满', role: 'prep', roleName: '备料员',
+    skills: { prep: 4, maker: 1, packer: 1, rider: 1, manager: 1 },
+    xp: { prep: 0, maker: 0, packer: 0, rider: 0, manager: 0 },
+    speed: 1, accuracy: 1, wage: 120, stamina: 100,
+    station: 'prep', stations: ['prep'], status: 'idle'
+  }];
+  assert.ok(C.availableServings(s, 'four') < 3);
+  C.tick(s, 0.1);
+  assert.ok(s.prepTasks.length >= 1, '应自动开始备料');
+  assert.ok(s.prepTasks.some(t => t.station === 'tea' || t.station === 'pearl' || t.station === 'fruit' || t.station === 'foam'));
+  assert.ok(s.cash < 1000, '自动备料应扣原料成本');
+});
+
 test('staff earn role experience and level up their skill', () => {
   const s = C.newGame(1206);
   const staff = {

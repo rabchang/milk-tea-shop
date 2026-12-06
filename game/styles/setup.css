@@ -663,6 +663,18 @@
 .setup-rider-mode .setup-chip { min-height: 21px; padding: 1px 6px; font-size: 8px; }
 .setup-xp-row { display: flex; flex-wrap: wrap; gap: 3px 8px; margin-top: 2px; font-size: 7.5px; color: #987d61; }
 .setup-xp-row span { background: #f9efe1; border-radius: 4px; padding: 1px 4px; }
+.setup-temp-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.setup-temp-role {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  border: 1.5px dashed #d8bfa1; border-radius: 9px; background: #fffdf8;
+  padding: 5px 3px; cursor: pointer; font-family: inherit;
+}
+.setup-temp-role:hover { border-color: var(--ink); background: #fff3dd; }
+.setup-temp-role:disabled { opacity: .5; cursor: default; }
+.setup-temp-glyph { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--ink); color: #fff; font-size: 10px; font-weight: 900; }
+.setup-temp-role b { font-size: 9px; color: var(--ink); }
+.setup-temp-role em { font-style: normal; font-size: 8px; color: #987d61; }
+.setup-role-temp { background: #fff1d6; border-color: #d9a441; color: #8a5a18; }
 .setup-badge.is-warn, .is-warn { color: #a23a52; }
 .setup-loan-row .is-warn { background: #fdecef; border: 1px solid #efb7c2; border-radius: 4px; padding: 1px 4px; font-size: 7.5px; }
 
@@ -679,6 +691,7 @@
   .setup-tree-row { margin-left: 0; }
   .setup-bank-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .setup-loan-offers { grid-template-columns: minmax(0, 1fr); }
+  .setup-temp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .setup-shop-name { margin: 1px 0; }
   .setup-tabs { flex-wrap: wrap; overflow-x: visible; }
   .setup-head { padding: 9px 9px; }

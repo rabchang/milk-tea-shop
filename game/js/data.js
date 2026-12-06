@@ -637,6 +637,13 @@
       candidateRefreshCost: 30,
       candidateRefreshGrowth: 2,
       candidateRefreshMax: 240,
+      // 临时兼职：当天有效，日结扣薪；岗位熟练度略低于正式员工。
+      tempWageMult: 0.72,
+      tempSkillMin: 2,
+      tempSkillMax: 4,
+      // 备料工自动补料：在售菜单所需原料余量低于此值时自动开一锅。
+      autoPrepBelow: 3,
+      autoPrepBatches: 1,
       // 熟练度成长：1→2 需要 40 经验，之后每级递增；工作一次加对应岗位经验。
       xpThresholds: [0, 40, 100, 180, 280],
       xp: { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 }
