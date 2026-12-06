@@ -13,7 +13,7 @@
     S: '从第一天的手忙脚乱，到最后一天门口排起小队。你把「半糖日常」做成了附近人绕路也要来的招牌，这家小店有了自己的名字。',
     A: '15 天里，你把节奏稳了下来：该备的料没缺，该出的杯没慌。街角的小店有了熟客，也有了继续开下去的理由。',
     B: '有几天手忙脚乱，也有几天刚刚好。15 天后，这家小店还稳稳地站在街角，账本上写着「明天再努力一点」。',
-    C: '这 15 天更像一场硬仗：缺料、超时、亏损都发生过。但店还开着，故事还没有结束——下一杯，重新来。'
+    C: '缺料、超时、亏损都发生过。店还开着，明天继续。'
   };
   const STATION_LABEL = { none: '未排班', prep: '备料台', maker: '制作台', packer: '打包台', rider: '外送', manager: '管理岗' };
   const STAFF_STATUS_LABEL = { idle: '待命', working: '忙碌', break: '休息' };
@@ -230,7 +230,7 @@
           '<span class="cls-count">评价 ' + esc(rv.total) + ' 条</span>' +
         '</div>' +
       '</div>' +
-      (quotes ? '<div class="feedback cls-quotes">' + quotes + '</div>' : '<p class="svc-note">今天还没有收到评价：多做一杯、做快一点，口碑会慢慢涨。</p>') +
+      (quotes ? '<div class="feedback cls-quotes">' + quotes + '</div>' : '<p class="svc-note">今天还没收到评价。</p>') +
     '</section>';
   }
 
@@ -239,7 +239,7 @@
     const wasteCups = (state.stats && state.stats.wasteCups) || 0;
     let body = '';
     if (!rows.length) {
-      body = '<div class="waste-empty">今天没有剩余原料，备得很准。</div>';
+      body = '<div class="waste-empty">没有剩料，备得刚好。</div>';
     } else {
       body = '<div class="cls-batch-list">' + rows.map(function (row) {
         return '<div class="cls-batch">' +
@@ -324,7 +324,7 @@
         '<div class="rline total"><span>预计净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         '<div class="rline muted"><span>当前现金余额</span><b>' + esc(fmtMoney(state.cash)) + '</b></div>' +
       '</div>' +
-      '<p class="cls-note">日结时会扣除工资、房租和废料处理费；现金不足会自动借款（最多 4 笔，每笔 5% 利息），计入债务。</p>' +
+      '<p class="cls-note">工资、房租、废料费在日结时结清；钱不够就先借，利息 5%，最多四笔。</p>' +
       '<button class="btn btn-primary cls-settle-btn" type="button" data-act="settle" data-focus="settle">日结 →</button>' +
     '</section>';
   }
@@ -341,7 +341,7 @@
     }).join('');
     return '<section class="card cls-card">' +
       '<div class="card-head"><div><span class="label">员工工资</span></div><span class="hint">共 ' + esc(fmtMoney(total)) + '</span></div>' +
-      (rows || '<div class="empty-hint">还没有雇佣员工。营业结束后不用支付工资。</div>') +
+      (rows || '<div class="empty-hint">没有员工，今天不用开工资。</div>') +
     '</section>';
   }
 
@@ -379,7 +379,7 @@
   function reviewQuotesHtml(state, summary) {
     const stats = state.stats || {};
     const list = (summary && summary.reviews && summary.reviews.length ? summary.reviews : (stats.reviews || []).slice(0, 6)).slice(0, 4);
-    if (!list.length) return '<p class="side-note">今天没有留下评价。明天的客流会按现在的口碑计算。</p>';
+    if (!list.length) return '<p class="side-note">今天没有评价。</p>';
     return list.map(function (r) {
       return '<blockquote>“' + esc(r.text) + '”<cite>' + esc(drinkName(r.drinkId)) + ' · ' + esc(starsForRating(r.rating)) + ' ' + Number(r.rating || 0).toFixed(1) + ' 星</cite></blockquote>';
     }).join('');
@@ -444,7 +444,7 @@
     const isLastDay = Number(state.day) >= 15;
     const nextLabel = isLastDay ? '查看 15 天结局 →' : '下一天 · 第 ' + (Number(state.day) + 1) + ' 天 →';
     const tips = [
-      '日结后现金不足会自动借款，债务会跟着你到明天。',
+      '钱不够就先借，债务明天还在。',
       '口碑由每一杯的评价累积，评价越高明天客流越大。',
       '升级设备、研发新配方，明天就能做更多饮品。'
     ][Number(state.day) % 3];
@@ -529,7 +529,7 @@
           '<button class="btn" type="button" data-act="new-game" data-focus="new-game">再开一家</button>' +
           '<button class="btn" type="button" data-act="home" data-focus="home">回到标题</button>' +
         '</div>' +
-        '<p class="cert-note">评级由店铺口碑、现金、平台评分与流失订单共同决定。也可以继续无尽经营，把这家店开下去。</p>' +
+        '<p class="cert-note">评级看口碑、现金和平台评分。</p>' +
       '</div>' +
     '</div>';
   }
@@ -601,7 +601,7 @@
   function backToTitle() {
     const a = app();
     if (typeof window.confirm === 'function') {
-      const ok = window.confirm('回到标题？当前进度会先保存，之后可以从标题继续经营。');
+      const ok = window.confirm('回标题？会先存档。');
       if (!ok) return;
     }
     if (a && typeof a.save === 'function') { try { a.save(); } catch (e) { console.warn(e); } }

@@ -368,7 +368,7 @@
   function render(state, root) {
     if (!state || !root) return;
     if (!core()) {
-      root.innerHTML = '<div class="empty-hint">核心脚本 core.js 未加载，无法渲染准备阶段。</div>';
+      root.innerHTML = '<div class="empty-hint">页面没有加载完整，刷新一下。</div>';
       return;
     }
     if (shouldSkipRender()) return;
@@ -429,16 +429,16 @@
             '<span class="chip">口碑 <b class="setup-stars">' + stars(repStars) + '</b> ' + Math.round(num(s.rep, 0)) + '</span>' +
             '<span class="chip' + (late ? ' is-warn' : '') + '">' +
               (late
-                ? '已过 ' + timeText(openMin) + '，晚开门客流会下降'
-                : '距 ' + timeText(openMin) + ' 开门还有 ' + remain + ' 游戏分钟') +
+                ? '已过 ' + timeText(openMin) + '，晚开门客人会少'
+                : '距 ' + timeText(openMin) + ' 开门还有 ' + remain + ' 分钟') +
             '</span>' +
           '</div>' +
         '</div>' +
         '<div class="setup-head-actions">' +
           '<div class="setup-forecast">' +
-            '<span class="setup-kpi-k">客流预测</span>' +
+            '<span class="setup-kpi-k">今日预计</span>' +
             '<b class="setup-kpi-v">' + num(f.expectedOrders, 0) + ' 单</b>' +
-            '<span class="setup-kpi-sub">进店 ' + num(f.walkins, 0) + ' 人 · 转化 ' + pct(f.conversion) + '</span>' +
+            '<span class="setup-kpi-sub">进店 ' + num(f.walkins, 0) + ' 人</span>' +
             '<span class="setup-kpi-sub">堂食 ' + num(f.walkinOrders, 0) + ' · 外卖 ' + num(f.deliveryOrders, 0) + ' · 团购 ' + num(f.groupBuyOrders, 0) + '</span>' +
           '</div>' +
           '<button type="button" class="btn btn-primary setup-open" data-act="open-shop">开门营业 →</button>' +
@@ -484,8 +484,6 @@
     let batchTotal = 0;
     (s.batches || []).forEach(b => { batchTotal += num(b.servings, 0); });
     return '<div class="setup-stack">' +
-      '<div class="setup-callout"><b>备料台</b>：5 个工位可以同时开工，设备会加快速度 / 增加出成。' +
-        '起锅时机决定备料品质，完美窗口内起锅品质最高；打烊后剩余原料不保留。</div>' +
       '<div class="setup-stations">' + stationHTML + '</div>' +
       '<div class="setup-grid-2">' +
         '<section class="setup-card">' +
@@ -524,7 +522,7 @@
           (activeTasks.length ? '进行中 ' + activeTasks.length : '空闲') + '</span>' +
       '</header>' +
       '<div class="setup-ing-list">' +
-        (items || '<p class="setup-note">这个工位暂时没有需要备料的原料。</p>') +
+        (items || '<p class="setup-note">这个工位今天不用备料。</p>') +
       '</div>' +
     '</article>';
   }
@@ -566,7 +564,7 @@
   function renderPrepTasks(s) {
     const tasks = s.prepTasks || [];
     if (!tasks.length) {
-      return '<div class="empty-hint">还没有进行中的备料。<br>在工位里选好批数，点「开始备料」即可。</div>';
+      return '<div class="empty-hint">还没开始备料。</div>';
     }
     const c = core();
     const nowMin = num((s.clock || {}).minute, 0);
@@ -595,7 +593,7 @@
         '<div class="setup-task-meta">' +
           '<span>进度 ' + progressPct + '%</span>' +
           '<span>完美窗口 ' + timeText(winStart) + '–' + timeText(winEnd) + '</span>' +
-          '<span>' + (remain > 0 ? '还需 ' + Math.ceil(remain) + ' 游戏分钟' : '已经可以起锅') + '</span>' +
+          '<span>' + (remain > 0 ? '还需 ' + Math.ceil(remain) + ' 分钟' : '可以起锅了') + '</span>' +
         '</div>' +
         '<div class="setup-task-actions">' +
           '<span class="setup-note">起锅太早或太晚都会掉品质。</span>' +
@@ -701,19 +699,16 @@
       '<span>菜单 <b>' + totalMenu + '</b> 款</span>' +
       '<span>在售 <b>' + activeCount + '</b> 款</span>' +
       '<span>在售均价 <b>' + coin(avgPrice) + '</b></span>' +
-      '<span>价格指数 <b>' + (Math.round(num(f.priceIndex, 1) * 100) / 100).toFixed(2) + '</b></span>' +
       '<span>预计订单 <b>' + num(f.expectedOrders, 0) + '</b> 单</span>' +
-      '<span>转化 <b>' + pct(f.conversion) + '</b></span>' +
       (lockedCount ? '<span>未解锁 <b>' + lockedCount + '</b> 款</span>' : '') +
     '</div>';
 
     const listHTML = filtered.length
       ? filtered.map(item => renderMenuRow(s, byDrink, item)).join('')
-      : '<div class="empty-hint">没有匹配的饮品，换个关键词或品牌试试。</div>';
+      : '<div class="empty-hint">没有找到这款饮品。</div>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout"><b>菜单定价</b>：售价影响点单转化，也决定每杯毛利；外卖价单独设置。' +
-        '停售的饮品不会出现在点单列表。「建议价」是该饮品的默认售价。</div>' +
+      '<div class="setup-callout">定价是自己的事，客人会用订单投票。</div>' +
       filterHTML + summary +
       '<div class="setup-menu-list">' + listHTML + '</div>' +
     '</div>';
@@ -759,14 +754,15 @@
       '</div>';
     } else {
       controls = '<div class="setup-menu-controls"><span class="setup-reason">' +
-        (unlocked ? '研发后自动加入菜单' : (node ? '需研发「' + esc(node.name) + '」' : '尚未解锁')) +
+        (unlocked ? '研发后出现在菜单里' : (node ? '需研发「' + esc(node.name) + '」' : '尚未解锁')) +
       '</span></div>';
     }
+    const heat = attraction == null ? (active ? '—' : '未在售') : attraction >= 1.15 ? '高' : attraction >= .9 ? '中' : '低';
     const meta = '<div class="setup-menu-meta">' +
       '<span>成本 <b>' + coin(cost) + '</b></span>' +
       '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b></span>' +
       '<span>建议价 <b>' + coin(num(d.price, 0)) + '</b></span>' +
-      '<span>点单权重 <b>' + (attraction == null ? (active ? '—' : '未在售') : '×' + (Math.round(attraction * 100) / 100).toFixed(2)) + '</b></span>' +
+      '<span>热度 <b>' + esc(heat) + '</b></span>' +
     '</div>';
     return '<article class="setup-menu-row' + (unlocked ? '' : ' is-locked') + (active ? '' : ' is-off') + '">' +
       '<span class="setup-menu-cup">' + artCup(d, 34) + '</span>' +
@@ -812,7 +808,7 @@
       '</button>';
     }).join('') : '<div class="empty-hint">这个渠道暂时没有可签的活动模板。</div>';
 
-    const detail = selected ? renderCampaignDetail(s, selected) : '<p class="setup-note">点选一个活动模板查看签约详情。</p>';
+    const detail = selected ? renderCampaignDetail(s, selected) : '<p class="setup-note">选一个活动看看。</p>';
 
     const activeList = (s.campaigns || []);
     const activeHTML = activeList.length
@@ -834,12 +830,10 @@
           '<button type="button" class="btn btn-sm" data-act="remove-campaign" data-id="' + esc(c.id) + '">提前结束</button>' +
         '</article>';
       }).join('') + '</div>'
-      : '<div class="empty-hint">还没有进行中的活动。活动会在开门时计入排单。</div>';
+      : '<div class="empty-hint">还没开活动。</div>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout"><b>团购与活动</b>：签约后立刻提升预计客流，并按单量增幅（orderBoost）增加订单；' +
-        '成交价按客单价系数打折。同一时间最多 2 个活动，渠道决定活动面向堂食、外卖还是团购客流。' +
-        '今日预计活动订单 <b>' + num(f.groupBuyOrders, 0) + '</b> 单。</div>' +
+      '<div class="setup-callout">活动能带来排队，也会压低客单价。今天预计 <b>' + num(f.groupBuyOrders, 0) + '</b> 单活动订单。</div>' +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">CAMPAIGNS</p><h3>选择活动模板</h3></div>' +
           '<span class="setup-badge">' + activeList.length + '/2 进行中</span></header>' +
@@ -916,8 +910,7 @@
     '</section>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout"><b>研发与设备</b>：研发节点解锁新原料、新饮品和经营能力；设备升级立即生效。' +
-        '前置节点没完成或现金不足时不能研发。</div>' +
+      '<div class="setup-callout">钱花在配方和设备上，店才会长得快。</div>' +
       sections +
       equipmentHTML +
     '</div>';
@@ -1008,8 +1001,7 @@
 
     const permitBanner = hiring ? '' :
       '<div class="setup-lock-banner">' +
-        '<div><b>还没有招聘许可</b><span>研发「' + esc((researchNodeDef('permit_staff') || {}).name || '招聘许可') +
-          '」后，就能查看候选、招聘店员并排班。</span></div>' +
+        '<div><b>还没签招聘许可</b><span>签下来才能招人。</span></div>' +
         '<button type="button" class="btn btn-sm btn-primary" data-act="goto-tab" data-tab="research">去研发招聘许可</button>' +
       '</div>';
 
@@ -1018,7 +1010,7 @@
       const canRefresh = num(staff.lastRefreshDay, 0) !== num(s.day, 0);
       const candidateCards = candidates.length
         ? '<div class="setup-candidates">' + candidates.map((c, index) => renderCandidate(s, c, index)).join('') + '</div>'
-        : '<div class="empty-hint">今天还没有候选。点「刷新候选」看看谁来应聘（每天一次）。</div>';
+        : '<div class="empty-hint">今天还没人上门。</div>';
       candidatesHTML = '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">APPLICANTS</p><h3>今日候选</h3></div>' +
           '<div class="setup-head-actions">' +
@@ -1034,7 +1026,7 @@
 
     const rosterHTML = roster.length
       ? '<div class="setup-candidates">' + roster.map(st => renderRosterPerson(s, st)).join('') + '</div>'
-      : '<div class="empty-hint">还没有员工。' + (hiring ? '从今日候选里招聘一位吧。' : '先研发招聘许可。') + '</div>';
+      : '<div class="empty-hint">还没招人。</div>';
 
     const caps = STAFF_CAP_STATIONS.map(station => {
       const cap = core().stationCapacity ? num(core().stationCapacity(s, station), 1) : 1;
@@ -1048,8 +1040,7 @@
 
     return '<div class="setup-stack">' +
       permitBanner +
-      '<div class="setup-callout"><b>员工</b>：店员会按排班自动备料 / 制作 / 打包 / 配送。' +
-        '所有在册员工每天日结时都会扣除工资（无论当天是否排班）。</div>' +
+      '<div class="setup-callout">雇人省心，但每天都要开工资。</div>' +
       candidatesHTML +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">ROSTER</p><h3>花名册</h3></div>' +
@@ -1058,7 +1049,7 @@
       '</section>' +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">STATIONS</p><h3>工位容量</h3></div>' +
-          '<span class="setup-note">工位满了就排不进去，升级设备可以增加容量。</span></header>' +
+          '<span class="setup-note">工位满了就排不进去。</span></header>' +
         '<div class="setup-cap-grid">' + caps + '</div>' +
       '</section>' +
     '</div>';
@@ -1179,19 +1170,18 @@
         return '<div class="setup-delivery-row"><b>' + esc(d ? d.name : m.drinkId) + '</b>' +
           '<span>堂食 ' + coin(m.price) + ' · 外卖 ' + coin(m.deliveryPrice) + '</span></div>';
       }).join('')
-      : '<div class="empty-hint">还没有在售饮品，先到「菜单定价」上架。</div>';
+      : '<div class="empty-hint">还没有在售饮品。</div>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout"><b>外卖</b>：开启平台后，系统会按平台评分与菜单吸引力生成外卖订单。' +
-        '外卖单由店员打包、骑手配送；超时或做错会扣平台评分，评分会影响之后的订单量。</div>' +
+      '<div class="setup-callout">平台能多卖几杯，也会抽成。评分低了，单子就少。</div>' +
       '<div class="setup-platforms">' + cards + '</div>' +
       '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">DELIVERY MENU</p><h3>外卖菜单价</h3></div>' +
           '<span class="setup-badge">' + activeMenu.length + ' 款在售</span></header>' +
-        '<p class="setup-note">外卖价在「菜单定价」里逐款调整，外卖单按外卖价结算。' +
+        '<p class="setup-note">外卖按外卖价结算。' +
           (riders.length
-            ? ' 已排班自聘骑手 ' + riders.length + ' 人，配送更快，不用付平台骑手费。'
-            : ' 目前没有排班自聘骑手，外卖使用平台骑手（' + coin(num(cfg.platformRiderFee, 3)) + '/单）。') +
+            ? ' 自聘骑手 ' + riders.length + ' 人，配送更快，不用付平台骑手费。'
+            : ' 没有自聘骑手，外卖用平台骑手（' + coin(num(cfg.platformRiderFee, 3)) + '/单）。') +
         '</p>' +
         '<div class="setup-delivery-prices">' + priceRows + '</div>' +
         '<button type="button" class="btn btn-sm" data-act="goto-tab" data-tab="menu">去「菜单定价」调外卖价</button>' +
@@ -1242,7 +1232,7 @@
     const result = core().openShop(s);
     if (!result || !result.ok) { failed(result && result.reason ? result.reason : '现在还不能开门'); return; }
     const expected = result.forecast ? num(result.forecast.expectedOrders, 0) : num(safeForecast(s).expectedOrders, 0);
-    succeeded('开门营业！今天预计 ' + expected + ' 单。');
+    succeeded('开门。今天预计 ' + expected + ' 单。');
   }
 
   function doPrepBatches(ds) {
@@ -1340,8 +1330,8 @@
     let result = null;
     if (core().refreshCandidates) result = core().refreshCandidates(s);
     const after = result && result.length ? result.length : before;
-    if (!after) { failed('今天没有新的候选，明天再来看看'); return; }
-    succeeded(already ? '今天的候选已经刷新过了，明天会有新的人来。' : '已刷新候选：' + after + ' 位');
+    if (!after) { failed('今天没人来了，明天再看'); return; }
+    succeeded(already ? '今天已经看过了，明天再来。' : '来了 ' + after + ' 位');
   }
 
   function doHire(s, ds) {

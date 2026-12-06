@@ -363,7 +363,7 @@
           : '<button class="btn btn-sm" type="button" data-act="pause" data-focus="pause">暂停一下</button>') +
       '</div>' +
     '</div>' +
-    (paused ? '<div class="svc-paused-banner">已暂停：顾客耐心、制作倒计时与外卖时限都已冻结。点「继续营业」或页面顶部的暂停按钮恢复。</div>' : '');
+    (paused ? '<div class="svc-paused-banner">已暂停。客人和骑手都还在等你。</div>' : '');
   }
 
   // ---------------------------------------------------------------
@@ -390,7 +390,7 @@
     const title = r.pendingDelivery ? '外卖已出杯' : (ratingText || '出杯完成');
     const score = r.pendingDelivery ? '→' : (review ? Number(review.rating || 0).toFixed(1) : '✓');
     const copy = r.pendingDelivery
-      ? '这一单会自动打包，交给骑手或平台骑手配送；超时和配方错误都会影响平台评分。'
+      ? '等骑手来取。'
       : (review ? review.text : '这杯已经交给顾客。');
     return '<section class="result-card svc-result-card">' +
       '<div class="result-avatar">' + avatar + '</div>' +
@@ -424,9 +424,9 @@
 
     let body = '';
     if (!ordersOf(state).length) {
-      body = '<div class="empty-hint">还没有订单。顾客会按营业节奏陆续进店；也可以先让员工把原料准备好。</div>';
+      body = '<div class="empty-hint">还没来客人。</div>';
     } else if (!visible.length) {
-      body = '<div class="empty-hint">这个阶段还没有订单，看看其他分组吧。</div>';
+      body = '<div class="empty-hint">这一栏还没有单。</div>';
     } else {
       body = visible.map(function (def) {
         const list = groups[def.id];
@@ -444,7 +444,7 @@
       }).join('');
     }
     return '<section class="card svc-card">' +
-      '<div class="card-head"><div><span class="label">订单流水线</span></div><span class="hint">点排队订单可以亲手制作</span></div>' +
+      '<div class="card-head"><div><span class="label">订单流水线</span></div><span class="hint">点一单，亲手做</span></div>' +
       '<div class="svc-tabs" role="group" aria-label="订单筛选">' + tabs + '</div>' +
       body +
     '</section>';
@@ -507,7 +507,7 @@
       const rv = order.review;
       foot = rv ? '<span class="svc-review">“' + esc(rv.text) + '”</span>' : '';
     } else if (order.status === 'lost') {
-      foot = '<span class="svc-review">顾客没能拿到这杯。</span>';
+      foot = '<span class="svc-review">客人没等到这杯。</span>';
     }
 
     const timer = order.type === 'walkin'
@@ -615,14 +615,14 @@
 
     let guide;
     if (check.match) {
-      guide = '<b>配方吻合</b><span>可以出杯了。杯型、糖度、冰量也和小票一致。</span>';
+      guide = '<b>配方吻合</b><span>就是这杯。</span>';
     } else if (check.mismatches.length) {
-      guide = '<b>配方不符</b><span>与订单不一致：' + check.mismatches.map(function (r) { return r.label; }).join('、') + '。仍可出杯，只是评价会低一些。</span>';
+      guide = '<b>配方不符</b><span>和小票不一致：' + check.mismatches.map(function (r) { return r.label; }).join('、') + '。仍可出杯，客人未必满意。</span>';
     } else {
-      guide = '<b>还没选完</b><span>照着上方小票，把茶底 / 奶基 / 奶盖 / 水果 / 小料 / 糖浆一类类选进去。</span>';
+      guide = '<b>还没选完</b><span>按小票把料选齐。</span>';
     }
     const missingNote = stockMissing.length
-      ? '<div class="svc-missing-stock">缺货：' + esc(stockMissing.join('、')) + '。这一杯可能出不了，先去准备页补做原料。</div>'
+      ? '<div class="svc-missing-stock">原料不够：' + esc(stockMissing.join('、')) + '。这杯出不了。</div>'
       : '';
 
     return '<section class="card svc-card svc-manual">' +
@@ -663,7 +663,7 @@
           plainGroupHtml('ice', '冰量', meta().ice, function (v) { return (meta().labels.ICE || {})[v] || v; }, draft.ice) +
         '</div>' +
         '<div class="station-note"><div class="station-guide">' + guide +
-          '<em>小票是顾客要求；出杯不阻止错误配方。倒掉会记录废料并消耗已选原料。</em></div></div>' +
+          '<em>照小票做。倒掉会重新备料。</em></div></div>' +
         missingNote +
         '<div class="svc-manual-actions">' +
           '<button class="btn btn-sm" type="button" data-act="discard" data-focus="discard">倒掉重做</button>' +
@@ -717,7 +717,7 @@
       (active.length ? '<div class="svc-deliveries">' + active.map(function (o) { return deliveryRowHtml(state, o); }).join('') + '</div>' : '') +
       (staffRows ? '<div class="svc-delivery-staff">' + staffRows + '</div>' : '') +
       (!Object.keys(platforms).some(function (id) { return platforms[id] && platforms[id].enabled; })
-        ? '<p class="svc-note">外卖平台还没开启：去准备页研发「小蓝外卖 / 小黄外卖」并开启平台。没有自聘骑手时平台会派单，每单收 ¥3 配送费。</p>'
+        ? '<p class="svc-note">外卖平台还没开。先去准备页把平台签下来。</p>'
         : '') +
     '</section>';
   }
@@ -736,7 +736,7 @@
       (eff ? ' · 制作工位 ' + eff.stations + ' · 备料工位 ' + eff.teaSlots + ' 茶炉' : '') + '</span></div>';
     if (!roster.length) {
       return '<section class="card svc-card">' + head +
-        '<div class="empty-hint">还没有员工。去准备页研发「招聘许可」后招聘，员工会自动接单、打包和配送。</div>' +
+        '<div class="empty-hint">还没招人。</div>' +
       '</section>';
     }
     const cards = roster.map(function (s) {
@@ -751,7 +751,7 @@
       '</div>';
     }).join('');
     return '<section class="card svc-card">' + head + '<div class="svc-staff">' + cards + '</div>' +
-      '<p class="svc-note">制茶师会自动领取排队订单；他们的错误率和速度由准确度/速度决定。你也可以直接点订单「亲手制作」。</p>' +
+      '<p class="svc-note">店员能接单，忙不过来就亲手做。</p>' +
     '</section>';
   }
 
@@ -761,7 +761,7 @@
   function buildHtml(state) {
     if (!state) return '';
     if (state.phase !== 'service') {
-      return '<div class="svc"><div class="empty-hint">现在不在营业阶段。开门营业后会在这里看到订单流水线。</div></div>';
+      return '<div class="svc"><div class="empty-hint">还没开门。</div></div>';
     }
     return '<div class="svc">' +
       statusBarHtml(state) +
@@ -831,7 +831,7 @@
     const order = orderById(state, id);
     if (!order) { toast('订单不存在，可能已经结束'); return; }
     if (!manualEligible(order)) {
-      toast(order.status === 'making' && order.staffId ? '店员正在制作这一单，可以去做别的订单' : '这一单已经不能手工制作了');
+      toast(order.status === 'making' && order.staffId ? '店员正在做这一单。' : '这一单已经不能手工制作了');
       return;
     }
     if (ui.draftOrderId !== id || !ui.draft) {
@@ -855,7 +855,7 @@
     if (single) {
       const def = meta().ings[value];
       const stock = C && def && !def.pantry ? safe(function () { return Number(C.availableServings(state, value)); }, 0) : 99;
-      if (stock < 1) { toast(ingredientName(value) + ' 缺货，先去准备页补做'); return; }
+      if (stock < 1) { toast(ingredientName(value) + ' 缺货了。'); return; }
       draft[part] = draft[part] === value ? null : value;
     } else if (part === 'toppings' || part === 'syrup') {
       const list = draft[part];
@@ -865,7 +865,7 @@
         list.splice(idx, 1);
       } else {
         const stock = C && def && !def.pantry ? safe(function () { return Number(C.availableServings(state, value)); }, 0) : 99;
-        if (stock < 1) { toast(ingredientName(value) + ' 缺货，先去准备页补做'); return; }
+        if (stock < 1) { toast(ingredientName(value) + ' 缺货了。'); return; }
         if (list.length >= 2) { toast(part === 'toppings' ? '小料最多选 2 种' : '糖浆最多选 2 种'); return; }
         list.push(value);
       }
@@ -936,13 +936,13 @@
     const hasCore = !!(draft.tea || draft.milk || draft.foam || draft.fruit) || draft.toppings.length > 0 || draft.syrup.length > 0;
     if (!hasCore) {
       ui.draft = blankDraft();
-      toast('草稿已清空（没有消耗原料）');
+      toast('还没选料。');
       refreshSelf();
       return;
     }
     if (!C || typeof C.discardCup !== 'function' || !state) {
       ui.draft = blankDraft();
-      toast('已清空草稿');
+      toast('清空了。');
       refreshSelf();
       return;
     }
@@ -955,17 +955,17 @@
     try { res = C.discardCup(state, cup); } catch (err) { console.error(err); res = { ok: false, reason: err.message || String(err) }; }
     if (!res || !res.ok) { toast('倒掉失败：' + ((res && res.reason) || '未知原因')); return; }
     ui.draft = blankDraft();
-    afterChange('倒掉一杯，记作今日废料，可以重新做');
+    afterChange('倒掉一杯，记作今日废料。');
   }
 
   function togglePause() {
     const state = stateNow();
     const a = app();
     if (!state) return;
-    if (!a || typeof a.setPaused !== 'function') { toast('请使用页面顶部的暂停按钮'); return; }
+    if (!a || typeof a.setPaused !== 'function') { toast('顶部有暂停按钮。'); return; }
     const paused = !!(state.clock && state.clock.paused);
     try { a.setPaused(!paused); } catch (err) { console.error(err); toast('暂停失败：' + (err.message || err)); return; }
-    if (!paused) toast('已暂停：慢慢看配方，时间都冻结了');
+    if (!paused) toast('已暂停。');
   }
 
   function onClick(event) {

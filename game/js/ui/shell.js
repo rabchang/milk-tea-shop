@@ -65,7 +65,7 @@
     if (!screen) return;
     if (show) {
       lastFocus = document.activeElement;
-      $('#pause-copy').textContent = copy || '顾客耐心、备料与外卖时限都不会流失。准备好再继续。';
+      $('#pause-copy').textContent = copy || '客人还在等。你回来，时间才继续。';
       screen.hidden = false;
       document.body.classList.add('modal-open');
       $('#btn-resume').focus({ preventScroll:true });
@@ -145,10 +145,10 @@
       $('#stage-card').classList.toggle('is-open', phase === 'service' && !state.clock?.paused);
       $('#stage-weather').textContent = weatherName(state.weatherId);
       $('#stage-hint').textContent = phase === 'prep'
-        ? '备料、定价、研发，准备好再开门。'
+        ? '茶要现泡，珍珠要现煮。'
         : phase === 'service'
-          ? '手工做茶或让店员流水线自动完成。'
-          : '处理废料、工资、评价，然后看今天的账。';
+          ? '客人点单了，做茶吧。'
+          : '把今天的账算清楚。';
       $('#stage-queue').textContent = '第 ' + state.day + ' 天 · ' + weatherName(state.weatherId);
       const pauseVisible = phase === 'prep' || phase === 'service';
       $('#btn-pause').hidden = !pauseVisible;
@@ -159,8 +159,8 @@
     const cont = $('#btn-continue');
     if (cont) cont.hidden = !state.saveAvailable;
     $('#title-save-note').textContent = state.saveAvailable
-      ? '检测到本地存档 · 继续经营或新开一家'
-      : '单机试玩 · 自动存档 · 所有插画与物料均由代码绘制';
+      ? '上次的店还开着。'
+      : '今天也认真做一杯。';
   }
 
   window.MT = window.MT || {};

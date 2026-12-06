@@ -124,7 +124,7 @@
       setSaveAvailable(false);
       save(true);
       render(true);
-      toast('从今天开始，店是你的了。');
+      toast('开张吧。');
     } catch (err) {
       showError(err.message || String(err));
     }
@@ -133,14 +133,14 @@
   function continueGame() {
     try {
       const loaded = core().load();
-      if (!loaded) { setSaveAvailable(false); toast('没有找到有效存档'); return; }
+      if (!loaded) { setSaveAvailable(false); toast('没有可继续的店。'); return; }
       state = loaded;
       state.saveAvailable = true;
       if (!state.clock) state.clock = { minute: 480, paused: false };
       state.clock.paused = state.phase === 'service';
       render(true);
-      if (state.phase === 'service') shell().showPause(true, '读取存档后已暂停。准备好再继续营业。');
-      toast('已继续经营：第 ' + state.day + ' 天');
+      if (state.phase === 'service') shell().showPause(true, '回来了。时间还停在离开的时候。');
+      toast('第 ' + state.day + ' 天，继续。');
     } catch (err) {
       showError(err.message || String(err));
     }
@@ -222,7 +222,7 @@
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && state && ['prep', 'service'].includes(state.phase) && !state.clock.paused) {
-        setPaused(true, '页面切到后台，已自动暂停。');
+        setPaused(true, '你离开了，时间也停住了。');
       }
     });
     window.addEventListener('error', e => showError(e.message || '未知错误'));
@@ -232,7 +232,7 @@
   function init() {
     try {
       if (!window.MT || !MT.Core) {
-        showError('核心脚本 core.js 未加载');
+        showError('页面没有加载完整，刷新一下');
         return;
       }
       // Mount visual scenes even before a save exists, so the title looks complete.

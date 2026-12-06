@@ -848,10 +848,10 @@
       ? (coreWrong ? 0 : rating >= 4.5 ? (order.customer.vip ? 6 : 3) : rating >= 3.5 ? (order.customer.vip ? 4 : 2) : rating >= 2.5 ? 1 : 0)
       : 0;
     let text;
-    if (rating >= 4.6) text = pick(state, ['太好喝了，和店里一样！', '这杯的比例刚刚好。', '茶香很干净，珍珠也刚好。', '下次还点这家。']);
-    else if (rating >= 3.6) text = pick(state, ['还不错，下次少冰一点。', '整体可以，出杯再快一点就更好。', '味道正常，包装可以再稳一点。']);
+    if (rating >= 4.6) text = pick(state, ['太好喝了，明天还来。', '这杯的比例刚刚好。', '茶香很干净，珍珠也刚好。', '下次还点这家。']);
+    else if (rating >= 3.6) text = pick(state, ['还不错，下次少冰一点。', '味道没问题，就是有点慢。', '正常发挥，包装再稳一点就好了。']);
     else if (rating >= 2.6) text = '和我想的不太一样，不过也能喝。';
-    else text = coreWrong ? '这不是我点的配方……希望店家注意一下。' : '等太久了，体验一般。';
+    else text = coreWrong ? '这不是我点的那杯……' : '等太久了。';
     return { score: round(score), rating: round(rating * 10) / 10, tips, coreWrong, reasons, text, waitScore: round(waitScore), qualityScore: round(quality) };
   }
   function reviewOrder(state, order) {
