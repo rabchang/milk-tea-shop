@@ -82,6 +82,28 @@ test('shop name can be customized within a safe length', () => {
   assert.equal(C.setShopName(s, '一二三四五六七八九十一二三').ok, false);
 });
 
+test('candidate refresh is free on the first daily visit, then paid and escalating', () => {
+  const s = C.newGame(1211);
+  s.cash = 1000;
+  s.flags.staffHiring = true;
+  const free = C.refreshCandidates(s);
+  assert.equal(free.length, 3);
+  const before = s.cash;
+  const cost1 = C.candidateRefreshCost(s);
+  const first = C.refreshCandidatesPaid(s);
+  assert.equal(first.ok, true, first.reason);
+  assert.equal(first.free, false);
+  assert.equal(first.cost, cost1);
+  assert.equal(s.cash, before - cost1);
+  assert.equal(s.staff.paidRefreshes, 1);
+  const cost2 = C.candidateRefreshCost(s);
+  assert.ok(cost2 > cost1, '付费刷新费用应递增');
+  s.cash = 1;
+  const poor = C.refreshCandidatesPaid(s);
+  assert.equal(poor.ok, false);
+  assert.match(poor.reason, /现金不足/);
+});
+
 test('staff earn role experience and level up their skill', () => {
   const s = C.newGame(1206);
   const staff = {

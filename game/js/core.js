@@ -145,7 +145,7 @@
       prepTasks: [],
       menu: [],
       campaigns: [],
-      staff: { roster: [], candidates: [], max: 6, lastRefreshDay: 0 },
+      staff: { roster: [], candidates: [], max: 6, lastRefreshDay: 0, paidRefreshes: 0 },
       platforms: {
         blue: { enabled: false, rating: 5.0, riderMode: 'platform' },
         yellow: { enabled: false, rating: 5.0, riderMode: 'platform' }
@@ -1036,11 +1036,11 @@
     return null;
   }
 
-  function refreshCandidates(state) {
-    if (state.staff.lastRefreshDay === state.day) return state.staff.candidates;
+  function generateCandidates(state) {
     const roles = STAFF_ROLES.length ? STAFF_ROLES : [{ id: 'maker', name: '制茶师', wage:[120,220] }];
     const names = ['小满','阿禾','阿哲','小野','团子','露露','阿森','小一','七喜','可可','阿桃','米粒'];
     const namePool = names.slice();
+    const round = num(state.staff && state.staff.paidRefreshes, 0);
     state.staff.candidates = [0, 1, 2].map((_, i) => {
       const role = pick(state, roles);
       const name = namePool.length ? namePool.splice(randInt(state, 0, namePool.length - 1), 1)[0] : '店员' + (i + 1);
@@ -1053,7 +1053,7 @@
       const base = num(role.baseWage, 150);
       const wage = Math.max(90, base + randInt(state, -20, 50));
       return {
-        id: 'cand' + state.day + '_' + i,
+        id: 'cand' + state.day + '_' + round + '_' + i,
         name,
         role: role.id,
         roleName: role.name,
@@ -1066,8 +1066,37 @@
         color: role.color || '#5bc6b4'
       };
     });
-    state.staff.lastRefreshDay = state.day;
     return state.staff.candidates;
+  }
+  function refreshCandidates(state) {
+    if (state.staff.lastRefreshDay === state.day) return state.staff.candidates;
+    const candidates = generateCandidates(state);
+    state.staff.lastRefreshDay = state.day;
+    return candidates;
+  }
+  function candidateRefreshCost(state) {
+    const cfg = B.staff || {};
+    const n = Math.max(0, num(state.staff && state.staff.paidRefreshes, 0));
+    const base = Math.max(1, num(cfg.candidateRefreshCost, 30));
+    const growth = Math.max(1, num(cfg.candidateRefreshGrowth, 2));
+    const max = Math.max(base, num(cfg.candidateRefreshMax, 240));
+    return Math.min(max, Math.round(base * Math.pow(growth, n)));
+  }
+  function refreshCandidatesPaid(state) {
+    if (!state.flags || !state.flags.staffHiring) return { ok: false, reason: '需要先研发「招聘许可」' };
+    if (state.phase !== 'prep') return { ok: false, reason: '只能在开店准备时刷新候选' };
+    state.staff = state.staff || { roster: [], candidates: [], max: 6, lastRefreshDay: 0, paidRefreshes: 0 };
+    if (state.staff.lastRefreshDay !== state.day) {
+      const candidates = refreshCandidates(state);
+      return { ok: true, free: true, cost: 0, candidates };
+    }
+    const cost = candidateRefreshCost(state);
+    if (state.cash < cost) return { ok: false, reason: '现金不足，刷新需要 ' + fmtMoney(cost) };
+    state.cash -= cost;
+    state.staff.paidRefreshes = Math.max(0, num(state.staff.paidRefreshes, 0)) + 1;
+    const candidates = generateCandidates(state);
+    state.staff.lastRefreshDay = state.day;
+    return { ok: true, free: false, cost, candidates };
   }
   function hireStaff(state, candidateIndex) {
     if (!state.flags.staffHiring) return { ok: false, reason: '需要先研发「招聘许可」' };
@@ -1649,6 +1678,7 @@
     state.campaigns = state.campaigns.filter(c => c.daysLeft > 0 && c.remaining > 0);
     state.staff.roster.forEach(s => { s.stamina = 100; s.status = s.station === 'none' ? 'idle' : 'idle'; });
     state.staff.lastRefreshDay = 0;
+    state.staff.paidRefreshes = 0;
     state.staff.candidates = [];
     state.rep = clamp(state.rep, 0, 100);
     const w = pickWeather(state);
@@ -1740,7 +1770,8 @@
       s.menu = Array.isArray(s.menu) ? s.menu.filter(m => m && drinkDef(m.drinkId)).map(m => ({ drinkId: m.drinkId, price: Math.max(1, num(m.price, 20)), deliveryPrice: Math.max(1, num(m.deliveryPrice, num(m.price, 20) + 2)), active: m.active !== false })) : [];
       if (!s.menu.length) s.menu = starterDrinks().map(id => ({ drinkId: id, price: DRINK[id].price, deliveryPrice: DRINK[id].price + 2, active: true }));
       s.campaigns = Array.isArray(s.campaigns) ? s.campaigns.slice(0, 4) : [];
-      s.staff = s.staff || { roster: [], candidates: [], max: 6, lastRefreshDay: 0 };
+      s.staff = s.staff || { roster: [], candidates: [], max: 6, lastRefreshDay: 0, paidRefreshes: 0 };
+      s.staff.paidRefreshes = Math.max(0, Math.round(num(s.staff.paidRefreshes, 0)));
       s.staff.roster = Array.isArray(s.staff.roster) ? s.staff.roster.slice(0, 12) : [];
       s.staff.candidates = Array.isArray(s.staff.candidates) ? s.staff.candidates.slice(0, 5) : [];
       s.staff.max = clamp(num(s.staff.max, 6), 1, 12);
@@ -1835,7 +1866,7 @@
 
   return {
     newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade,
-    refreshCandidates, hireStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
+    refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
     setShopName, bankLoanOptions, takeBankLoan, repayBankLoan, bankOutstanding, setPlatformRiderMode,
     staffSkillProgress, addStaffXp,
     startPrepTask, collectPrepTask, availableServings, consumeCup, expireBatches,

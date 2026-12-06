@@ -1039,17 +1039,22 @@
 
     let candidatesHTML = '';
     if (hiring) {
-      const canRefresh = num(staff.lastRefreshDay, 0) !== num(s.day, 0);
+      const freeRefresh = num(staff.lastRefreshDay, 0) !== num(s.day, 0);
+      const refreshCost = freeRefresh ? 0 : (core().candidateRefreshCost ? core().candidateRefreshCost(s) : 30);
+      const paidRefreshes = num(staff.paidRefreshes, 0);
+      const canPay = freeRefresh || num(s.cash, 0) >= refreshCost;
       const candidateCards = candidates.length
         ? '<div class="setup-candidates">' + candidates.map((c, index) => renderCandidate(s, c, index)).join('') + '</div>'
         : '<div class="empty-hint">今天还没人上门。</div>';
       candidatesHTML = '<section class="setup-card">' +
         '<header class="setup-card-head"><div><p class="eyebrow">APPLICANTS</p><h3>今日候选</h3></div>' +
           '<div class="setup-head-actions">' +
-            '<span class="setup-note">员工 ' + roster.length + '/' + maxStaff + ' · 日薪合计 ' + fmtMoney(wageSum) + '</span>' +
-            (canRefresh
-              ? '<button type="button" class="btn btn-sm" data-act="refresh-candidates">刷新候选</button>'
-              : '<span class="setup-tag">今日已刷新</span>') +
+            '<span class="setup-note">员工 ' + roster.length + '/' + maxStaff + ' · 日薪合计 ' + fmtMoney(wageSum) +
+              (paidRefreshes ? ' · 已付费刷新 ' + paidRefreshes + ' 次' : '') + '</span>' +
+            '<button type="button" class="btn btn-sm" data-act="refresh-candidates"' +
+              (canPay ? '' : ' disabled title="现金不足"') + '>' +
+              (freeRefresh ? '刷新候选（免费）' : '刷新候选 ' + coin(refreshCost)) +
+            '</button>' +
           '</div>' +
         '</header>' +
         candidateCards +
@@ -1468,13 +1473,13 @@
   }
 
   function doRefreshCandidates(s) {
-    const before = (s.staff && s.staff.candidates ? s.staff.candidates.length : 0);
-    const already = before > 0 && num(s.staff.lastRefreshDay, 0) === num(s.day, 0);
-    let result = null;
-    if (core().refreshCandidates) result = core().refreshCandidates(s);
-    const after = result && result.length ? result.length : before;
-    if (!after) { failed('今天没人来了，明天再看'); return; }
-    succeeded(already ? '今天已经看过了，明天再来。' : '来了 ' + after + ' 位');
+    const result = core().refreshCandidatesPaid
+      ? core().refreshCandidatesPaid(s)
+      : (core().refreshCandidates ? { ok: true, candidates: core().refreshCandidates(s), free: true, cost: 0 } : null);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '刷新失败'); return; }
+    const count = result.candidates ? result.candidates.length : 0;
+    if (!count) { failed('今天没人来了，明天再看'); return; }
+    succeeded(result.free ? '来了 ' + count + ' 位候选' : '付 ' + coin(result.cost) + '，来了 ' + count + ' 位候选');
   }
 
   function doHire(s, ds) {

@@ -516,6 +516,13 @@ async function main() {
     });
     const staffId = await page.state('return s.staff.roster[0] && s.staff.roster[0].id;');
     check('员工：招聘成功', !!staffId);
+    const cashBeforeRefresh = await page.state('return s.cash;');
+    await page.click('[data-act="refresh-candidates"]', {
+      desc: '付费刷新招聘候选',
+      verify: 'MT.App.getState().staff.paidRefreshes === 1'
+    });
+    const refreshSnap = await page.state('return { cash: s.cash, paid: s.staff.paidRefreshes, count: s.staff.candidates.length };');
+    check('员工：付费刷新候选', refreshSnap.paid === 1 && refreshSnap.count === 3 && refreshSnap.cash < cashBeforeRefresh, JSON.stringify(refreshSnap));
     await page.click('[data-act="assign-staff"][data-id="' + staffId + '"]', {
       desc: '排班「上岗」到制作岗',
       verify: `MT.App.getState().staff.roster[0].station === 'maker'`

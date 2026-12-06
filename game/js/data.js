@@ -633,6 +633,10 @@
       errorMin: 0.01,
       errorMax: 0.20,
       staminaPerOrder: 2,
+      // 候选人：每天首次免费；当天再次刷新需要付费，费用逐次递增。
+      candidateRefreshCost: 30,
+      candidateRefreshGrowth: 2,
+      candidateRefreshMax: 240,
       // 熟练度成长：1→2 需要 40 经验，之后每级递增；工作一次加对应岗位经验。
       xpThresholds: [0, 40, 100, 180, 280],
       xp: { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 }
@@ -695,7 +699,7 @@
     equipment: { brew: 0, pearl: 0, foam: 0, sealer: 0, fridge: 0, station: 0, bag: 0 },
     menu: ['grape', 'strawberry', 'boba', 'boya'].map(initialMenuEntry),
     flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
-    staff: { max: 6, roster: [], candidates: [], lastRefreshDay: 0 },
+    staff: { max: 6, roster: [], candidates: [], lastRefreshDay: 0, paidRefreshes: 0 },
     platforms: {
       blue: { enabled: false, rating: 5.0, riderMode: 'platform' },
       yellow: { enabled: false, rating: 5.0, riderMode: 'platform' }
