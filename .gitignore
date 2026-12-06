@@ -1,9 +1,10 @@
 node_modules/
 *.log
 
-# 本地素材，不入库
+# 本地素材与截图，不入库
 demo/
 prototype/
+game/screenshots/
 .DS_Store
 Thumbs.db
 .env
