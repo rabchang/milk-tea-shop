@@ -32,8 +32,13 @@ test('a staff member can take different stations using their own proficiency', (
   assert.equal(staff.station, 'prep');
   assert.equal(C.assignStaff(s, staff.id, 'maker').ok, true);
   assert.equal(staff.station, 'maker');
+  assert.equal(C.toggleStaffStation(s, staff.id, 'packer').ok, true);
+  assert.ok(staff.stations.includes('maker') && staff.stations.includes('packer'), '可以同时兼两岗');
+  assert.equal(C.toggleStaffStation(s, staff.id, 'packer').ok, true);
+  assert.equal(staff.stations.includes('packer'), false);
   assert.equal(C.assignStaff(s, staff.id, 'none').ok, true);
   assert.equal(staff.station, 'none');
+  assert.deepEqual(staff.stations, []);
 });
 
 test('manual cup sequence can be customized; standard order earns the small bonus', () => {

@@ -521,22 +521,19 @@ async function main() {
       verify: `MT.App.getState().staff.roster[0].station === 'maker'`
     });
     check('员工：排班到制作岗', (await page.state('return s.staff.roster[0].station;')) === 'maker', 'staff=' + staffId);
-    await page.click('[data-act="assign-skill"][data-id="' + staffId + '"][data-station="packer"]', {
-      desc: '多岗位：切到打包岗',
-      verify: `MT.App.getState().staff.roster[0].station === 'packer'`
+    await page.click('[data-act="toggle-skill"][data-id="' + staffId + '"][data-station="packer"]', {
+      desc: '多岗位：兼打包岗',
+      verify: `MT.App.getState().staff.roster[0].stations.includes('packer') && MT.App.getState().staff.roster[0].stations.includes('maker')`
     });
-    check('员工：身兼打包岗', (await page.state('return s.staff.roster[0].station;')) === 'packer');
-    await page.click('[data-act="assign-skill"][data-id="' + staffId + '"][data-station="maker"]', {
-      desc: '多岗位：切回制作岗',
-      verify: `MT.App.getState().staff.roster[0].station === 'maker'`
-    });
+    check('员工：同兼制作与打包', (await page.state(`return (s.staff.roster[0].stations || []).slice();`)).indexOf('packer') >= 0);
+    await page.evaluate(`(() => { window.scrollTo(0,0); const b=document.querySelector('.work-body'); if(b) b.scrollTop=0; return true; })()`);
+    await page.screenshot('qa-1440-staff.png');
     // 先排班再休息，保证准备阶段没有员工抢先接单（稍后用 Core 重新排班来验证自动制作）
     await page.click('[data-act="assign-staff"][data-id="' + staffId + '"]', {
       desc: '点击「休息」取消排班（避免抢手工台的单）',
-      verify: `MT.App.getState().staff.roster[0].station === 'none'`
+      verify: `MT.App.getState().staff.roster[0].station === 'none' && MT.App.getState().staff.roster[0].stations.length === 0`
     });
-    await page.evaluate(`(() => { window.scrollTo(0,0); const b=document.querySelector('.work-body'); if(b) b.scrollTop=0; return true; })()`);
-    await page.screenshot('qa-1440-staff.png');
+    check('员工：休息后完全下岗', (await page.state(`return s.staff.roster[0].stations.length === 0;`)) === true);
 
     // =========== 6. 外卖平台（真实点击） ===========
     console.log('\n[6] 外卖平台（真实点击）');

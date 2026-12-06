@@ -433,7 +433,7 @@
   }
   function prepHelp(state) {
     return state.staff.roster
-      .filter(s => s.station === 'prep')
+      .filter(s => staffOn(s, 'prep'))
       .reduce((best, s) => Math.max(best, staffSkill(s, 'prep')), 0);
   }
   function startPrepTask(state, spec) {
@@ -501,7 +501,7 @@
     return { ok: true, batch, quality };
   }
   function tickPrepStaff(state) {
-    const cooks = state.staff.roster.filter(s => s.station === 'prep' && s.status !== 'break');
+    const cooks = state.staff.roster.filter(s => staffOn(s, 'prep') && s.status !== 'break');
     if (!cooks.length) return;
     for (const s of cooks) {
       const task = state.prepTasks.find(t => now(state) >= t.readyAt);
@@ -936,6 +936,16 @@
   // staff
   // ---------------------------------------------------------------
   const STAFF_STATIONS = ['prep', 'maker', 'packer', 'rider', 'manager'];
+  function staffOn(staff, station) {
+    if (!staff) return false;
+    if (Array.isArray(staff.stations) && staff.stations.length) return staff.stations.includes(station);
+    return staff.station === station;
+  }
+  function staffStationList(staff) {
+    if (!staff) return [];
+    if (Array.isArray(staff.stations) && staff.stations.length) return staff.stations.slice();
+    return staff.station && staff.station !== 'none' ? [staff.station] : [];
+  }
   function staffSkill(staff, station) {
     if (!staff) return 1;
     if (staff.skills && Number.isFinite(Number(staff.skills[station]))) {
@@ -996,7 +1006,7 @@
     state.staff.roster.push({
       id: 'staff' + (++staffSeq), name: c.name, role: c.role,
       roleName: c.roleName, skills, speed: skills.maker, accuracy: skills.maker,
-      wage: c.wage, stamina: 100, station: 'none', status: 'idle',
+      wage: c.wage, stamina: 100, station: 'none', stations: [], status: 'idle',
       glyph: c.glyph, color: c.color
     });
     state.staff.candidates.splice(candidateIndex, 1);
@@ -1015,21 +1025,50 @@
     if (!s) return { ok: false, reason: '员工不存在' };
     if (station === 'none') {
       state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
-      s.station = 'none'; s.status = 'idle';
+      s.station = 'none'; s.stations = []; s.status = 'idle';
       return { ok: true };
     }
     if (!STAFF_STATIONS.includes(station)) return { ok: false, reason: '没有这个岗位' };
-    if (s.station === station) return { ok: true };
+    if (staffOn(s, station) && staffStationList(s).length === 1) return { ok: true };
     const cap = stationCapacity(state, station);
-    const used = state.staff.roster.filter(x => x.station === station && x.id !== staffId).length;
+    const used = state.staff.roster.filter(x => x.id !== staffId && staffOn(x, station)).length;
     if (used >= cap) return { ok: false, reason: '该工位已满' };
     if (s.status === 'working') {
       state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
       s.status = 'idle';
     }
+    s.stations = [station];
     s.station = station;
     s.status = 'idle';
     return { ok: true };
+  }
+
+  function toggleStaffStation(state, staffId, station) {
+    const s = state.staff.roster.find(x => x.id === staffId);
+    if (!s) return { ok: false, reason: '员工不存在' };
+    if (station === 'none') {
+      state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
+      s.stations = []; s.station = 'none'; s.status = 'idle';
+      return { ok: true, active: false };
+    }
+    if (!STAFF_STATIONS.includes(station)) return { ok: false, reason: '没有这个岗位' };
+    const current = staffStationList(s);
+    if (current.includes(station)) {
+      if (station === 'maker') {
+        state.orders.filter(o => o.staffId === s.id && o.status === 'making').forEach(o => { o.staffId = null; o.status = 'queued'; });
+        s.status = 'idle';
+      }
+      const next = current.filter(x => x !== station);
+      s.stations = next;
+      s.station = next.length ? next[next.length - 1] : 'none';
+      return { ok: true, active: false };
+    }
+    const cap = stationCapacity(state, station);
+    const used = state.staff.roster.filter(x => x.id !== staffId && staffOn(x, station)).length;
+    if (used >= cap) return { ok: false, reason: '该工位已满' };
+    s.stations = current.concat(station);
+    s.station = station;
+    return { ok: true, active: true };
   }
   function stationCapacity(state, station) {
     const eff = equipmentEffects(state);
@@ -1063,7 +1102,7 @@
   }
   function managerBonus(state) {
     return state.staff.roster
-      .filter(s => s.station === 'manager')
+      .filter(s => staffOn(s, 'manager'))
       .reduce((best, s) => Math.max(best, staffSkill(s, 'manager') / 5), 0);
   }
   function applyStaffErrors(state, order, staff) {
@@ -1135,7 +1174,7 @@
     if (order.type === 'delivery') {
       order.status = 'packing';
       const bestPacker = state.staff.roster
-        .filter(s => s.station === 'packer')
+        .filter(s => staffOn(s, 'packer'))
         .reduce((best, s) => Math.max(best, staffSkill(s, 'packer')), 0);
       order.packRemaining = Math.max(1.2, 4 - bestPacker * .5);
     } else {
@@ -1151,7 +1190,7 @@
         continue;
       }
       if (s.status !== 'working') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
-      if (s.station !== 'maker' || s.status === 'break') continue;
+      if (!staffOn(s, 'maker') || s.status === 'break') continue;
       let current = state.orders.find(o => o.staffId === s.id && o.status === 'making');
       if (!current) {
         const queued = state.orders.filter(o => o.status === 'queued').sort((a, b) => a.createdAt - b.createdAt);
@@ -1202,7 +1241,7 @@
     }
   }
   function assignDelivery(state, order) {
-    const rider = state.staff.roster.find(s => s.station === 'rider' && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
+    const rider = state.staff.roster.find(s => staffOn(s, 'rider') && (s.status === 'idle' || s.status === 'working') && !state.orders.some(o => o.riderId === s.id && o.status === 'delivering'));
     if (rider) {
       order.riderId = rider.id;
       rider.status = 'working';
@@ -1447,7 +1486,7 @@
     tickStaff(state, dt);
     // staff drain/rest
     for (const s of state.staff.roster) {
-      if (s.status === 'working' && s.station !== 'maker') s.stamina = clamp(s.stamina - dt * .05, 0, 100);
+      if (s.status === 'working' && !staffOn(s, 'maker')) s.stamina = clamp(s.stamina - dt * .05, 0, 100);
       if (s.status === 'idle') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
     }
     // delivery staff can only be freed by tickOrders; no extra.
@@ -1503,14 +1542,18 @@
             ? clamp(Math.round(Number(x.skills[role])), 1, 5)
             : (x.role === role ? clamp(Math.round(num(x.accuracy, num(x.speed, 3))), 1, 5) : 1);
         }
+        const stations = Array.isArray(x.stations)
+          ? x.stations.filter(id => STAFF_STATIONS.includes(id))
+          : (x.station && x.station !== 'none' && STAFF_STATIONS.includes(x.station) ? [x.station] : []);
         return {
           ...x,
           skills,
+          stations,
           speed: clamp(num(x.speed, skills.maker), 1, 5),
           accuracy: clamp(num(x.accuracy, skills.maker), 1, 5),
           wage: Math.max(0, num(x.wage, 120)),
           stamina: clamp(num(x.stamina, 100), 0, 100),
-          station: x.station || 'none',
+          station: stations.length ? stations[stations.length - 1] : 'none',
           status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle'
         };
       });
@@ -1567,7 +1610,7 @@
 
   return {
     newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade,
-    refreshCandidates, hireStaff, fireStaff, assignStaff, payWages,
+    refreshCandidates, hireStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
     startPrepTask, collectPrepTask, availableServings, consumeCup, expireBatches,
     prepTaskProgress, prepTaskStatus, prepStationFor, stationCapacity,
     setPrice, toggleMenuDrink, addCampaign, removeCampaign,

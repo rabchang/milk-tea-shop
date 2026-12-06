@@ -33,6 +33,16 @@
   const STAFF_STATUS_LABEL = { idle: '待命', working: '忙碌', break: '休息' };
   const REASON_LABEL = { tea: '茶底', milk: '奶基', foam: '奶盖', fruit: '水果', toppings: '小料', syrup: '糖浆', size: '杯型', sugar: '糖度', ice: '冰量' };
   const ROLE_SHORT = { prep: '备料', maker: '制茶', packer: '打包', rider: '外送', manager: '管理' };
+  function staffOn(staff, station) {
+    if (!staff) return false;
+    if (Array.isArray(staff.stations) && staff.stations.length) return staff.stations.indexOf(station) >= 0;
+    return staff.station === station;
+  }
+  function staffStations(staff) {
+    if (!staff) return [];
+    if (Array.isArray(staff.stations) && staff.stations.length) return staff.stations.slice();
+    return staff.station && staff.station !== 'none' ? [staff.station] : [];
+  }
   const SEQ_LABEL = { tea: '茶底', milk: '奶基', foam: '奶盖', fruit: '水果', toppings: '小料', syrup: '糖浆' };
   const PREP_STATIONS = [
     { id: 'tea', name: '茶炉', glyph: '茶' },
@@ -271,10 +281,10 @@
   }
   function pipelineStripHtml(state) {
     const tasks = (state.prepTasks || []).length;
-    const prepStaff = (state.staff.roster || []).filter(s => s.station === 'prep');
-    const makers = (state.staff.roster || []).filter(s => s.station === 'maker');
-    const packers = (state.staff.roster || []).filter(s => s.station === 'packer');
-    const riders = (state.staff.roster || []).filter(s => s.station === 'rider');
+    const prepStaff = (state.staff.roster || []).filter(s => staffOn(s, 'prep'));
+    const makers = (state.staff.roster || []).filter(s => staffOn(s, 'maker'));
+    const packers = (state.staff.roster || []).filter(s => staffOn(s, 'packer'));
+    const riders = (state.staff.roster || []).filter(s => staffOn(s, 'rider'));
     const making = (state.orders || []).filter(o => o.status === 'making' || o.status === 'ready').length;
     const packing = (state.orders || []).filter(o => o.status === 'packing').length;
     const delivering = (state.orders || []).filter(o => o.status === 'delivering').length;
@@ -828,9 +838,9 @@
     active.sort(function (a, b) { return (Number(a.deadline) || 0) - (Number(b.deadline) || 0); });
     const lateCount = active.filter(function (o) { return o.late; }).length;
     const roster = (state.staff && state.staff.roster) || [];
-    const staffRows = roster.filter(function (s) { return s.station === 'packer' || s.station === 'rider'; }).map(function (s) {
-      return '<span class="svc-staff-mini">' + esc(STATION_LABEL[s.station] || s.station) + ' ' + esc(s.name) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
-        (s.station === 'rider' ? ' · 体力 ' + Math.round(s.stamina) : '') + '</span>';
+    const staffRows = roster.filter(function (s) { return staffOn(s, 'packer') || staffOn(s, 'rider'); }).map(function (s) {
+      return '<span class="svc-staff-mini">' + esc(staffStations(s).map(x => STATION_LABEL[x] || x).join(' + ')) + ' ' + esc(s.name) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
+        (staffOn(s, 'rider') ? ' · 体力 ' + Math.round(s.stamina) : '') + '</span>';
     }).join('');
     return '<section class="card svc-card">' +
       '<div class="card-head"><div><span class="label">外卖板</span></div>' +
@@ -855,7 +865,7 @@
     const ings = meta().ingsList.filter(i => i && !i.pantry && Number(i.prepMin) > 0 &&
       C && typeof C.prepStationFor === 'function' && C.prepStationFor(i.id) === station &&
       (state.research.ingredients || []).indexOf(i.id) >= 0);
-    const prepStaff = (state.staff.roster || []).filter(s => s.station === 'prep');
+    const prepStaff = (state.staff.roster || []).filter(s => staffOn(s, 'prep'));
     const taskHtml = tasks.length
       ? tasks.map(t => {
         const pct = C && C.prepTaskProgress ? Math.round(C.prepTaskProgress(state, t) * 100) : 0;
@@ -928,7 +938,7 @@
         .join('');
       return '<div class="svc-staff-card">' +
         '<div class="svc-staff-name"><b>' + esc(s.name) + '</b><span class="chip">' + esc(roleName(s.role)) + '</span></div>' +
-        '<div class="svc-staff-meta">' + esc(STATION_LABEL[s.station] || s.station) + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
+        '<div class="svc-staff-meta">' + esc(staffStations(s).map(x => STATION_LABEL[x] || x).join(' + ') || '未排班') + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
           (making ? ' · 在制 ' + making + ' 单' : '') + '</div>' +
         '<div class="svc-staff-skills">' + skillLine + '</div>' +
         '<div class="svc-stamina"><span class="xp-bar"><i style="width:' + stamina + '%"></i></span><em>体力 ' + Math.round(stamina) + '</em></div>' +

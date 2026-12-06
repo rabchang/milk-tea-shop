@@ -1085,17 +1085,28 @@
     return 1;
   }
 
+  function staffStationsOf(person) {
+    if (!person) return [];
+    if (Array.isArray(person.stations) && person.stations.length) return person.stations.slice();
+    return person.station && person.station !== 'none' ? [person.station] : [];
+  }
+  function staffStationsText(person) {
+    const list = staffStationsOf(person).map(stationLabel);
+    return list.length ? list.join(' + ') : '未排班';
+  }
+
   function skillChipsHtml(person, interactive) {
+    const assigned = staffStationsOf(person);
     return '<div class="setup-skill-row">' + STAFF_CAP_STATIONS.map(st => {
       const val = staffSkillOf(person, st);
-      const active = person.station === st;
+      const active = assigned.indexOf(st) >= 0;
       const label = STAFF_SKILL_LABEL[st] || st;
       if (!interactive) {
         return '<span class="setup-skill' + (active ? ' is-active' : '') + '">' + esc(label) + ' <b>' + val + '</b></span>';
       }
       return '<button type="button" class="setup-skill setup-skill-btn' + (active ? ' is-active' : '') + '"' +
-        ' data-act="assign-skill" data-id="' + esc(person.id) + '" data-station="' + esc(st) + '"' +
-        ' title="熟练度 ' + val + '/5">' + esc(label) + ' <b>' + val + '</b></button>';
+        ' data-act="toggle-skill" data-id="' + esc(person.id) + '" data-station="' + esc(st) + '"' +
+        ' aria-pressed="' + (active ? 'true' : 'false') + '" title="熟练度 ' + val + '/5，点按切换">' + esc(label) + ' <b>' + val + '</b></button>';
     }).join('') + '</div>';
   }
 
@@ -1130,13 +1141,13 @@
   }
 
   function renderRosterPerson(s, person) {
-    const station = person.station || 'none';
+    const assigned = staffStationsOf(person);
     const status = person.status || 'idle';
     const stamina = clamp(Math.round(num(person.stamina, 100)), 0, 100);
     const isPendingFire = pendingFireId === person.id;
     const targetStation = roleStation(person.role);
     const canAssign = targetStation && targetStation !== 'none';
-    const assignmentButton = station === 'none'
+    const assignmentButton = assigned.length === 0
       ? '<button type="button" class="btn btn-sm btn-primary" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
           ' data-station="' + esc(targetStation) + '"' + (canAssign ? '' : ' disabled') + '>上岗</button>'
       : '<button type="button" class="btn btn-sm" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
@@ -1155,7 +1166,7 @@
           '<i class="setup-bar"><b style="width:' + stamina + '%"></b></i>' +
           '<em>' + stamina + '</em></div>' +
         '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(person.wage) + '</span>' +
-          '<span>工位：' + esc(stationLabel(station)) + '</span></div>' +
+          '<span>工位：' + esc(staffStationsText(person)) + '</span></div>' +
         skillChipsHtml(person, true) +
       '</div>' +
       '<div class="setup-person-actions">' +
@@ -1265,6 +1276,7 @@
       case 'hire': doHire(s, ds); return;
       case 'assign-staff': doAssignStaff(s, ds); return;
       case 'assign-skill': doAssignStaff(s, ds); return;
+      case 'toggle-skill': doToggleSkill(s, ds); return;
       case 'fire-staff': doFireStaff(s, ds); return;
       case 'toggle-platform': doTogglePlatform(s, ds); return;
       default: return;
@@ -1397,6 +1409,15 @@
     const result = core().assignStaff(s, ds.id, station);
     if (!result || !result.ok) { failed(result && result.reason ? result.reason : '排班失败'); return; }
     succeeded(person.name + (station === 'none' ? ' 已下排班' : ' 已排到' + stationLabel(station)));
+  }
+
+  function doToggleSkill(s, ds) {
+    const person = (s.staff && s.staff.roster ? s.staff.roster : []).find(x => x.id === ds.id);
+    if (!person) { failed('员工不存在'); return; }
+    const station = ds.station;
+    const result = core().toggleStaffStation(s, ds.id, station);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '换岗失败'); return; }
+    succeeded(person.name + (result.active ? ' 兼' + stationLabel(station) : ' 卸下' + stationLabel(station)));
   }
 
   function doFireStaff(s, ds) {
