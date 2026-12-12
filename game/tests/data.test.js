@@ -13,12 +13,13 @@ const Data = require(DATA_PATH);
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const CATEGORIES = ['tea', 'milk', 'foam', 'syrup', 'topping', 'fruit'];
 const CHANNELS = ['walkin', 'delivery', 'groupbuy'];
-const BRANCHES = ['ingredient', 'menu', 'business'];
+const BRANCHES = ['ingredient', 'menu', 'business', 'env'];
 const STAT_KEYS = ['speed', 'accuracy', 'stamina'];
 
 const byId = (list) => new Map(list.map((item) => [item.id, item]));
 const INGREDIENT_INDEX = byId(Data.INGREDIENTS);
 const RESEARCH_INDEX = byId(Data.RESEARCH);
+const ENVIRONMENT_INDEX = byId(Data.ENVIRONMENT);
 const DRINK_INDEX = byId(Data.DRINKS);
 
 function ingredientIdsOf(drink) {
@@ -51,7 +52,7 @@ function reachableResearchIds() {
 
 test('UMD：Node 下 module.exports 导出完整 API', () => {
   assert.equal(typeof Data, 'object');
-  const required = ['INGREDIENTS', 'DRINKS', 'RESEARCH', 'EQUIPMENT', 'STAFF_ROLES', 'CAMPAIGNS',
+  const required = ['INGREDIENTS', 'DRINKS', 'RESEARCH', 'EQUIPMENT', 'LOCATIONS', 'STAFF_ROLES', 'CAMPAIGNS',
     'WEATHERS', 'EVENTS', 'BALANCE', 'INITIAL', 'LABELS', 'TAGS', 'tagName'];
   required.forEach((key) => assert.ok(key in Data, `缺少导出 ${key}`));
   assert.equal(typeof Data.tagName, 'function');
@@ -68,19 +69,29 @@ test('UMD：浏览器沙箱下挂到 window.MT.Data', () => {
   assert.equal(typeof fakeWindow.MT.Data.tagName, 'function');
 });
 
-test('数量：41 原料 / 105 饮品 / 27 研发 / 7 设备线 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
+test('数量：41 原料 / 105 饮品 / 36 研发（含 9 个环境节点）/ 7 设备线 / 4 环境项 / 5 员工 / 5 活动 / >=5 天气 / >=8 事件', () => {
   assert.equal(Data.INGREDIENTS.length, 41);
   assert.equal(Data.DRINKS.length, 105);
-  assert.equal(Data.RESEARCH.length, 27);
+  assert.equal(Data.RESEARCH.length, 36);
+  assert.equal(Data.RESEARCH.filter((node) => node.branch === 'env').length, 9);
   assert.equal(Data.EQUIPMENT.length, 7);
+  assert.equal(Data.LOCATIONS.length, 3);
+  assert.equal(Data.ENVIRONMENT.length, 4);
   assert.equal(Data.STAFF_ROLES.length, 5);
   assert.equal(Data.CAMPAIGNS.length, 5);
   assert.ok(Data.WEATHERS.length >= 5, `天气 ${Data.WEATHERS.length} < 5`);
   assert.ok(Data.EVENTS.length >= 8, `事件 ${Data.EVENTS.length} < 8`);
+  Data.LOCATIONS.forEach((loc) => {
+    assert.ok(loc.name && loc.short && loc.desc, `位置 ${loc.id} 文案不完整`);
+    assert.ok(loc.rent > 0 && loc.demandMult > 0, `位置 ${loc.id} 租金/客流非法`);
+    assert.ok(loc.priceTolerance >= 0 && loc.relocateCost >= 0, `位置 ${loc.id} 搬迁参数非法`);
+    assert.ok(loc.minDay >= 1 && loc.minRep >= 0, `位置 ${loc.id} 门槛非法`);
+    assert.ok(loc.branchCost >= 0 && loc.branchStaff >= 1, `位置 ${loc.id} 分店参数非法`);
+  });
 });
 
 test('ID 唯一：各集合内 id 不重复', () => {
-  const collections = ['INGREDIENTS', 'DRINKS', 'RESEARCH', 'EQUIPMENT', 'STAFF_ROLES', 'CAMPAIGNS', 'WEATHERS', 'EVENTS'];
+  const collections = ['INGREDIENTS', 'DRINKS', 'RESEARCH', 'EQUIPMENT', 'LOCATIONS', 'STAFF_ROLES', 'CAMPAIGNS', 'WEATHERS', 'EVENTS'];
   for (const name of collections) {
     const ids = Data[name].map((item) => item.id);
     assert.equal(new Set(ids).size, ids.length, `${name} 存在重复 id`);
@@ -185,7 +196,9 @@ test('RESEARCH 字段、前置 DAG 无环、解锁引用与全覆盖', () => {
     'pack_heytea1', 'pack_heytea2', 'pack_nayuki1', 'pack_nayuki2', 'pack_yidiandian',
     'pack_chagee', 'pack_original', 'pack_starbucks', 'pack_coco', 'pack_hushang',
     'pack_mixue', 'pack_chabaidao',
-    'permit_staff', 'staff_cap1', 'staff_cap2', 'platform_blue', 'platform_yellow']);
+    'permit_staff', 'staff_cap1', 'staff_cap2', 'platform_blue', 'platform_yellow',
+    'env_lamp1', 'env_lamp2', 'env_seat1', 'env_seat2', 'env_plant1', 'env_plant2',
+    'env_music1', 'env_music2', 'env_design']);
   assert.deepEqual(new Set(Data.RESEARCH.map((node) => node.id)), expectedNodes);
 
   const unlockedIngredients = new Set();
@@ -215,6 +228,15 @@ test('RESEARCH 字段、前置 DAG 无环、解锁引用与全覆盖', () => {
       assert.ok(flag.length > 0);
       assert.ok(Object.prototype.hasOwnProperty.call(Data.INITIAL.flags, flag), `${node.id} 解锁的 flag 未在 INITIAL 声明: ${flag}`);
     });
+    if (node.branch === 'env') {
+      assert.ok(node.unlocks.env && Object.keys(node.unlocks.env).length > 0, `${node.id} 环境节点缺少 unlocks.env`);
+    }
+    if (node.unlocks.env) {
+      Object.keys(node.unlocks.env).forEach((id) => {
+        assert.ok(ENVIRONMENT_INDEX.has(id), `${node.id} 解锁不存在的环境项 ${id}`);
+        assert.ok(Number(node.unlocks.env[id]) > 0);
+      });
+    }
   }
 
   // starter + 研发解锁 = 全量，且未解锁项都有可达研发节点。
@@ -316,14 +338,14 @@ test('EQUIPMENT：7 条线 × 3 级、成本递增、效果清晰（含 DATA_SPE
   }
 
   // CONTRACT equipmentEffects 派生键必须都能从数据聚合出来。
-  ['teaSlots', 'brewSpeed', 'foamYield', 'sealSpeed', 'shelfMult', 'stations', 'bagCapacity']
+  ['teaSlots', 'brewSpeed', 'pearlBonus', 'foamBonus', 'sealSpeed', 'shelfMult', 'stations', 'bagCapacity']
     .forEach((key) => assert.ok(effectKeys.has(key), `缺少设备派生效果 ${key}`));
 
   const brew = Data.EQUIPMENT.find((line) => line.id === 'brew');
   assert.deepEqual(brew.levels.map((level) => level.cost), [800, 1800, 3500]);
   assert.deepEqual(brew.levels.map((level) => level.effects.teaSlots), [1, 1, 1]);
   assert.deepEqual(brew.levels.map((level) => level.effects.brewSpeed), [0.10, 0.10, 0.10]);
-  assert.deepEqual(brew.levels.map((level) => level.effects.teaQuality), [3, 3, 4]);
+  assert.equal(brew.levels.some((level) => 'teaQuality' in level.effects), false, '未实现的茶汤品质不应再出现在数据里');
 
   const station = Data.EQUIPMENT.find((line) => line.id === 'station');
   const extraStations = station.levels.reduce((sum, level) => sum + level.effects.stations, 0);
@@ -411,7 +433,7 @@ test('BALANCE：DATA_SPEC 指定常量与公式系数分区完整', () => {
     prepLatePenalty: 0.03,
     prepLatePenaltyMax: 0.30,
     serviceSeconds: 300,
-    maxDebtLoans: 4,
+    maxDebtLoans: 0,
     loanAmount: 500,
     loanInterest: 0.05,
     cupCost: 0.6,
@@ -461,4 +483,39 @@ test('LABELS / TAGS：糖冰杯型、分类、研发节点名、标签字典与 
   });
   assert.equal(Data.tagName('classic'), '经典');
   assert.equal(Data.tagName('not-a-tag'), 'not-a-tag');
+});
+
+test('需求区间 / 日内曲线 / 营业事件：字段完整且曲线覆盖营业时间', () => {
+  const demand = Data.BALANCE.demand;
+  assert.ok(demand.variance > 0 && demand.variance < 0.5, '需求方差应为 0–0.5');
+  const curve = demand.curve;
+  assert.ok(Array.isArray(curve) && curve.length >= 4, '至少 4 个客流时段');
+  assert.equal(curve[0].start, Data.BALANCE.openMinute);
+  assert.equal(curve[curve.length - 1].end, Data.BALANCE.closeMinute - Data.BALANCE.lastOrderBeforeClose);
+  curve.forEach((seg, index) => {
+    assert.ok(seg.end > seg.start, '曲线段必须正向');
+    assert.ok(seg.weight > 0, '曲线权重必须为正');
+    assert.ok(typeof seg.label === 'string' && seg.label.length > 0, '曲线段要有名字');
+    if (index > 0) assert.equal(seg.start, curve[index - 1].end, '曲线段必须首尾相接');
+  });
+
+  assert.ok(Data.BALANCE.service.maxPriority >= 1);
+  assert.ok(Data.BALANCE.service.maxPlan >= 200);
+  assert.ok(Data.BALANCE.review.handmadeBonus > 0);
+  assert.ok(Data.BALANCE.review.handmadeTip > 0);
+
+  const event = (id) => Data.EVENTS.find((e) => e.id === id);
+  assert.ok(event('blogger_visit').repMult > 1);
+  assert.ok(event('ingredient_sale').costMult < 1);
+  assert.ok(event('platform_groupbuy').platformMult > 1);
+  assert.ok(Array.isArray(event('cold_snap').tagBias) && event('cold_snap').tagBias.length > 0);
+  Data.EVENTS.forEach((e) => {
+    ['repMult', 'costMult', 'platformMult', 'budgetMult'].forEach((key) => {
+      if (e[key] != null) assert.ok(Number.isFinite(e[key]), e.id + '.' + key + ' 应为数值');
+    });
+    (e.tagBias || []).forEach((bias) => {
+      assert.ok(Data.TAGS[bias.tag], e.id + ' 引用了未知标签 ' + bias.tag);
+      assert.ok(Number.isFinite(bias.mult) && bias.mult > 0);
+    });
+  });
 });

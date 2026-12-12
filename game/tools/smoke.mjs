@@ -383,6 +383,18 @@ async function main() {
     check('新开一家 → 进入准备阶段', (await page.phase()) === 'prep');
     await page.overflow('prep-1440');
     await sleep(300);
+    const speedButtons = await page.evaluate(`document.querySelectorAll('#speed-control [data-speed]').length`);
+    check('倍速：1×/2×/4× 按钮存在', speedButtons === 3, String(speedButtons));
+    await page.click('#speed-control [data-speed="2"]', {
+      desc: '切到 2 倍速',
+      verify: 'MT.App.getState().settings.speed === 2'
+    });
+    await page.click('#speed-control [data-speed="1"]', {
+      desc: '切回 1 倍速',
+      verify: 'MT.App.getState().settings.speed === 1'
+    });
+    const prepRangeText = await page.evaluate(`document.querySelector('.setup-kpi-range') ? document.querySelector('.setup-kpi-range').textContent.trim() : ''`);
+    check('准备页：预计订单显示为区间', /[0-9]+[–-][0-9]+/.test(prepRangeText), prepRangeText);
     await page.screenshot('qa-1440-prep-start.png');
 
     // =========== 1. 准备页：真实点击备料 ===========
@@ -424,14 +436,14 @@ async function main() {
     }
 
     await startPrepByClick('four', 'tea', 3);
-    await startPrepByClick('cheese', 'foam', 2);
+    await startPrepByClick('cheese', 'foam', 3);
     await startPrepByClick('blackpearl', 'pearl', 2);
-    await startPrepByClick('grape', 'fruit', 2);
+    await startPrepByClick('grape', 'fruit', 3);
     await collectReadyTasks();
-    await startPrepByClick('jasmine', 'tea', 2);
-    await startPrepByClick('strawberry', 'fruit', 2);
+    await startPrepByClick('jasmine', 'tea', 3);
+    await startPrepByClick('strawberry', 'fruit', 3);
     await collectReadyTasks();
-    await startPrepByClick('dahongpao', 'tea', 1);
+    await startPrepByClick('dahongpao', 'tea', 2);
     await collectReadyTasks();
 
     const stockAfter = await page.state('return { batches: s.batches.length, servings: s.batches.reduce((a,b)=>a+b.servings,0), prepTasks: s.prepTasks.length, quality: s.batches.map(b=>b.quality) };');
@@ -468,7 +480,7 @@ async function main() {
     const research = await page.state('return { nodes: s.research.nodes.slice(), staffHiring: s.flags.staffHiring, platformBlue: s.flags.platformBlue, cash: s.cash };');
     check('研发：购买 2 个节点并解锁招聘/外卖权限', research.nodes.includes('permit_staff') && research.nodes.includes('platform_blue') && research.staffHiring && research.platformBlue, '现金 ' + Math.round(research.cash));
     const tree = await page.evaluate(`({ rows: document.querySelectorAll('.setup-tree-row').length, branches: document.querySelectorAll('.setup-tree-branch').length })`);
-    check('研发：树状布局 3 分支、全部节点', tree.rows >= 22 && tree.branches === 3, JSON.stringify(tree));
+    check('研发：树状布局 4 分支（含店面环境）、全部节点', tree.rows >= 22 && tree.branches === 4, JSON.stringify(tree));
     await sleep(200);
     await page.screenshot('qa-1440-research.png');
     await page.overflow('research-1440');
@@ -600,6 +612,14 @@ async function main() {
     });
     check('开门：进入营业阶段', (await page.phase()) === 'service', '预计 ' + JSON.stringify(forecast));
     check('开门：生成排单', (await page.state('return s.service.plan.length;')) > 0);
+    const planStats = await page.state(`return s.service.planStats ? {
+      total: s.service.planStats.total,
+      plan: s.service.plan.length,
+      walkin: s.service.planStats.walkinOrders,
+      delivery: s.service.planStats.deliveryOrders,
+      groupbuy: s.service.planStats.groupBuyOrders
+    } : null;`);
+    check('开门：实际排单写入 planStats', !!planStats && planStats.total === planStats.plan, JSON.stringify(planStats));
 
     // =========== 8. 营业：手工制作错误配方（真实点击） ===========
     console.log('\n[8] 营业 · 手工台做一杯错误配方（真实点击）');
@@ -610,6 +630,33 @@ async function main() {
       return o ? { id: o.id, drinkId: o.drinkId, targetTea: o.targetCup.tea, patience: o.patience } : null;`);
     check('营业：出现可手工制作的排队订单', !!manualOrder, manualOrder ? manualOrder.drinkId + ' ' + manualOrder.id : '');
     if (!manualOrder) throw new Error('没有可手工制作的订单');
+
+    // 营业中换岗：加打包岗再点一次还原，确保不改变后续自动制作流程。
+    const stationBefore = await page.state(`const p = s.staff.roster.find(x => x.id === ${JSON.stringify(staffId)}); return p ? (p.stations || []).slice() : null;`);
+    if (stationBefore) {
+      await page.click('[data-act="staff-station"][data-id="' + staffId + '"][data-station="packer"]', {
+        desc: '营业中把店员换到打包岗',
+        verify: `((MT.App.getState().staff.roster.find(x=>x.id===${JSON.stringify(staffId)})||{}).stations||[]).indexOf('packer') >= 0`
+      });
+      await page.click('[data-act="staff-station"][data-id="' + staffId + '"][data-station="packer"]', {
+        desc: '营业中把打包岗取消',
+        verify: `((MT.App.getState().staff.roster.find(x=>x.id===${JSON.stringify(staffId)})||{}).stations||[]).indexOf('packer') < 0`
+      });
+      check('营业：员工可现场换岗', true, JSON.stringify(stationBefore));
+    } else {
+      check('营业：员工可现场换岗', false, '员工不存在');
+    }
+
+    // 加急：点一下再取消，验证按钮与状态都生效。
+    await page.click('[data-act="pin-order"][data-order-id="' + manualOrder.id + '"]', {
+      desc: '给排队单加急',
+      verify: `(MT.App.getState().orders.find(o=>o.id===${JSON.stringify(manualOrder.id)})||{}).priority === true`
+    });
+    await page.click('[data-act="pin-order"][data-order-id="' + manualOrder.id + '"]', {
+      desc: '取消加急',
+      verify: `(MT.App.getState().orders.find(o=>o.id===${JSON.stringify(manualOrder.id)})||{}).priority === false`
+    });
+    check('营业：订单可加急/取消', true, manualOrder.id);
     await sleep(350);
     const serviceVisual = await page.evaluate(`({
       line: !!document.querySelector('.svc-line'),
@@ -709,7 +756,7 @@ async function main() {
 
     // =========== 10. 外卖订单（真实 tick，平台自动打包/骑手） ===========
     console.log('\n[10] 外卖打包 / 配送');
-    await page.waitFor(`MT.App.getState().orders.some(o => o.type === 'delivery' && (o.status === 'packing' || o.status === 'delivering'))`, 120000, '外卖进入打包/配送');
+    await page.waitFor(`MT.App.getState().orders.some(o => o.type === 'delivery' && (o.status === 'packing' || o.status === 'delivering'))`, 180000, '外卖进入打包/配送');
     const activeDelivery = await page.state(`const o = s.orders.find(x => x.type === 'delivery' && (x.status === 'packing' || x.status === 'delivering')); return o ? { id: o.id, status: o.status, rider: o.riderName || null } : null;`);
     check('外卖：出现打包/配送中的外卖单', !!activeDelivery, JSON.stringify(activeDelivery));
     // 滚动到外卖板截图
@@ -740,8 +787,8 @@ async function main() {
     console.log('\n[11] 打烊 / 日结 / 下一天（真实点击）');
     // 加速到打烊：合成时钟（UI 自动化无法真实等待 5 分钟营业时间）
     await page.evaluate('(() => { const s = MT.App.getState(); s.clock.minute = Math.max(s.clock.minute, 1196); return s.clock.minute; })()');
-    synth('把营业时钟快进到 1196 分钟以进入打烊（tick 仍由 App 真实驱动）');
-    await page.waitFor('MT.App.getState().phase === "closing"', 20000, '进入打烊阶段');
+    synth('把营业时钟快进到 1196 分钟以进入打烊（20:00 后先收尾，tick 仍由 App 真实驱动）');
+    await page.waitFor('MT.App.getState().phase === "closing"', 90000, '进入打烊阶段');
     check('打烊：进入 closing 阶段', (await page.phase()) === 'closing');
     await sleep(300);
     await page.screenshot('qa-1440-closing.png');

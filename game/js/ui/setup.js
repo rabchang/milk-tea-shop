@@ -13,6 +13,8 @@
     { id: 'menu', label: '菜单定价' },
     { id: 'campaign', label: '团购活动' },
     { id: 'research', label: '研发设备' },
+    { id: 'env', label: '店面环境' },
+    { id: 'location', label: '店铺' },
     { id: 'staff', label: '员工' },
     { id: 'platform', label: '外卖' },
     { id: 'bank', label: '资金' }
@@ -46,16 +48,16 @@
   ];
 
   const EQUIPMENT_LABEL = {
-    teaSlots: '茶炉位', brewSpeed: '萃茶速度', teaQuality: '茶汤品质',
-    toppingSlots: '小料锅位', toppingSpeed: '小料速度', toppingYield: '小料出成', prepSpeed: '备料速度',
-    foamYield: '奶盖出成', foamSpeed: '奶盖速度', foamQuality: '奶盖品质',
-    sealSpeed: '封口速度', sealQuality: '封口品质',
-    shelfMult: '保质期', batchSlots: '批次上限', batchQuality: '批次品质',
-    stations: '制作工位', makeSpeed: '制作速度',
+    teaSlots: '茶炉位', brewSpeed: '萃茶速度',
+    pearlBonus: '小料出成', pearlSpeed: '小料速度',
+    foamBonus: '奶盖出成', foamSpeed: '奶盖速度',
+    sealSpeed: '封口速度', errorReduce: '封口减少出错',
+    shelfMult: '保质期',
+    stations: '制作工位',
     bagCapacity: '保温箱容量', deliverySpeed: '配送速度'
   };
   const EQUIPMENT_PERCENT = new Set([
-    'brewSpeed', 'toppingSpeed', 'prepSpeed', 'foamSpeed', 'sealSpeed', 'makeSpeed', 'deliverySpeed', 'shelfMult'
+    'brewSpeed', 'pearlSpeed', 'foamSpeed', 'sealSpeed', 'errorReduce', 'deliverySpeed', 'shelfMult'
   ]);
 
   const CHANNELS = [
@@ -191,7 +193,9 @@
   function safeForecast(s) {
     const empty = {
       walkins: 0, conversion: 0, walkinOrders: 0, deliveryOrders: 0, groupBuyOrders: 0,
-      expectedOrders: 0, platformOrders: { blue: 0, yellow: 0 }, byDrink: [], priceIndex: 1, stars: 0
+      expectedOrders: 0, platformOrders: { blue: 0, yellow: 0 }, byDrink: [], priceIndex: 1, stars: 0,
+      demandRange: { low: 0, high: 0, variance: 0 }, walkinRange: { low: 0, high: 0 },
+      deliveryRange: { low: 0, high: 0 }, mix: [], actual: null, window: null, orderCap: 200
     };
     try {
       const c = core();
@@ -204,6 +208,35 @@
   }
   function eventOf(s) {
     try { const c = core(); return c && c.event ? c.event(s) : null; } catch (e) { return null; }
+  }
+  function weatherBiasHtml(w) {
+    const list = (w && Array.isArray(w.tagBias) ? w.tagBias : [])
+      .slice()
+      .sort((a, b) => Math.abs(num(b.mult, 1) - 1) - Math.abs(num(a.mult, 1) - 1))
+      .slice(0, 2);
+    return list.map(b => {
+      const up = num(b.mult, 1) >= 1;
+      return '<span class="setup-weather-bias ' + (up ? 'is-up' : 'is-down') + '">' +
+        esc(tagName(b.tag)) + (up ? ' ↑' : ' ↓') + Math.round(Math.abs(num(b.mult, 1) - 1) * 100) + '%</span>';
+    }).join('');
+  }
+  function windHtml(s, f) {
+    const w = weatherOf(s);
+    const ev = eventOf(s);
+    const bias = w && Array.isArray(w.tagBias)
+      ? w.tagBias.slice().sort((a, b) => Math.abs(num(b.mult, 1) - 1) - Math.abs(num(a.mult, 1) - 1)).slice(0, 2)
+        .map(b => tagName(b.tag) + (num(b.mult, 1) >= 1 ? ' ↑' : ' ↓') + Math.round(Math.abs(num(b.mult, 1) - 1) * 100) + '%')
+        .join(' / ')
+      : '';
+    const mix = (f && Array.isArray(f.mix) ? f.mix.slice(0, 3) : [])
+      .map(x => drinkLabel(x.drinkId) + ' ' + Math.round(num(x.share, 0) * 100) + '%');
+    if (!bias && !ev && !mix.length) return '';
+    return '<div class="setup-callout setup-wind">' +
+      '<b>今日风向</b>' +
+      (bias ? '<span>' + esc(w.name) + ' · ' + esc(bias) + '</span>' : '') +
+      (ev ? '<span>事件 · ' + esc(ev.name) + '：' + esc(ev.desc) + '</span>' : '') +
+      (mix.length ? '<span>预计多卖：' + esc(mix.join('、')) + '</span>' : '') +
+    '</div>';
   }
 
   function isIngredientUnlocked(s, id) {
@@ -248,6 +281,11 @@
     else parts.push(...drinkNames);
     (unlocks.flags || []).forEach(f => parts.push(FLAG_LABEL[f] || f));
     if (num(unlocks.staffSlots, 0)) parts.push('员工上限 +' + num(unlocks.staffSlots, 0));
+    if (unlocks.env) {
+      list('ENVIRONMENT').forEach(e => {
+        if (unlocks.env[e.id]) parts.push(e.name + ' +' + num(unlocks.env[e.id], 0));
+      });
+    }
     return parts.length ? parts.join('、') : '—';
   }
 
@@ -390,6 +428,8 @@
     if (tabId === 'menu') body = renderMenu(s, f);
     else if (tabId === 'campaign') body = renderCampaign(s, f);
     else if (tabId === 'research') body = renderResearch(s, f);
+    else if (tabId === 'env') body = renderEnvironment(s, f);
+    else if (tabId === 'location') body = renderLocation(s);
     else if (tabId === 'staff') body = renderStaff(s, f);
     else if (tabId === 'platform') body = renderPlatform(s, f);
     else if (tabId === 'bank') body = renderBank(s, f);
@@ -417,6 +457,9 @@
     const remain = Math.max(0, openMin - Math.floor(minute));
     const late = minute >= openMin;
     const repStars = core().starsForRep ? core().starsForRep(s.rep) : Math.round(num(s.rep, 0) / 20);
+    const demandRange = f.demandRange || { low: num(f.expectedOrders, 0), high: num(f.expectedOrders, 0) };
+    const walkinRange = f.walkinRange || { low: num(f.walkinOrders, 0), high: num(f.walkinOrders, 0) };
+    const deliveryRange = f.deliveryRange || { low: num(f.deliveryOrders, 0), high: num(f.deliveryOrders, 0) };
     const flashHTML = flash
       ? '<p class="setup-warn" role="status"><span>' + esc(flash) + '</span>' +
         '<button type="button" class="setup-warn-x" data-act="dismiss-flash" aria-label="关闭提示">×</button></p>'
@@ -429,7 +472,7 @@
             '<h2>第 ' + esc(s.day) + ' 天</h2>' +
             '<button type="button" class="setup-shop-name" data-act="rename-shop" title="给这家店起个名字">' +
               '<span>招牌</span><b>' + esc(s.shopName || '半糖日常') + '</b><i>改</i></button>' +
-            '<span class="setup-weather">' + esc(weatherName) + (weatherMult !== 1 ? ' · 客流 ' + mult(weatherMult) : '') + '</span>' +
+            '<span class="setup-weather">' + esc(weatherName) + (weatherMult !== 1 ? ' · 客流 ' + mult(weatherMult) : '') + weatherBiasHtml(w) + '</span>' +
             (ev ? '<span class="setup-event" title="' + esc(ev.desc) + '">事件 · ' + esc(ev.name) + '</span>' : '') +
           '</div>' +
           '<div class="setup-head-chips">' +
@@ -446,9 +489,10 @@
         '<div class="setup-head-actions">' +
           '<div class="setup-forecast">' +
             '<span class="setup-kpi-k">今日预计</span>' +
-            '<b class="setup-kpi-v">' + num(f.expectedOrders, 0) + ' 单</b>' +
-            '<span class="setup-kpi-sub">进店 ' + num(f.walkins, 0) + ' 人</span>' +
-            '<span class="setup-kpi-sub">堂食 ' + num(f.walkinOrders, 0) + ' · 外卖 ' + num(f.deliveryOrders, 0) + ' · 团购 ' + num(f.groupBuyOrders, 0) + '</span>' +
+            '<b class="setup-kpi-v setup-kpi-range" title="客流每天有波动；口碑越高，区间越窄">' + num(demandRange.low, 0) + '–' + num(demandRange.high, 0) + ' 单' +
+              (f.orderCap && num(demandRange.high, 0) > num(f.orderCap, 0) ? ' · 上限 ' + num(f.orderCap, 0) : '') + '</b>' +
+            '<span class="setup-kpi-sub">进店约 ' + num(f.walkins, 0) + ' 人 · 口碑越好越准</span>' +
+            '<span class="setup-kpi-sub">堂食 ' + num(walkinRange.low, 0) + '–' + num(walkinRange.high, 0) + ' · 外卖 ' + num(deliveryRange.low, 0) + '–' + num(deliveryRange.high, 0) + ' · 团购 ' + num(f.groupBuyOrders, 0) + '</span>' +
           '</div>' +
           '<button type="button" class="btn btn-primary setup-open" data-act="open-shop">开门营业 →</button>' +
         '</div>' +
@@ -465,11 +509,14 @@
     const maxStaff = num(s.staff && s.staff.max, 6);
     const platformsOn = PLATFORMS.filter(p => s.platforms && s.platforms[p.id] && s.platforms[p.id].enabled).length;
     const debt = num(s.debt, 0);
+    const env = core().envEffects ? core().envEffects(s) : { score: 0 };
     const badges = {
       prep: tasks ? String(tasks) : '',
       menu: String(activeCount),
       campaign: campaigns + '/2',
       research: owned + '/' + list('RESEARCH').length,
+      env: env.score + '/12',
+      location: (s.chain && Array.isArray(s.chain.branches) ? s.chain.branches.length : 0) + '/2',
       staff: roster + '/' + maxStaff,
       platform: platformsOn ? platformsOn + '/2' : '',
       bank: debt > 0 ? '贷' : ''
@@ -489,13 +536,14 @@
   // ---------------------------------------------------------------
   // 备料
   // ---------------------------------------------------------------
-  function renderPrep(s) {
+  function renderPrep(s, f) {
     const tasks = s.prepTasks || [];
     const stationHTML = PREP_STATIONS.map(st => renderStation(s, st)).join('');
     const prepStaff = (s.staff && s.staff.roster ? s.staff.roster : []).filter(x => staffStationsOf(x).includes('prep')).length;
     let batchTotal = 0;
     (s.batches || []).forEach(b => { batchTotal += num(b.servings, 0); });
     return '<div class="setup-stack">' +
+      windHtml(s, f) +
       (prepStaff ? '<div class="setup-callout">备料工在岗：在售原料余量低于 3 份时会自动补一锅，做好后自动收取；每名备料工每个时段最多开一单。</div>' : '') +
       '<div class="setup-stations">' + stationHTML + '</div>' +
       '<div class="setup-grid-2">' +
@@ -542,8 +590,13 @@
 
   function renderStationItem(s, st, ing, unlocked) {
     const batches = clamp(Math.round(num(prepBatches[ing.id], 1)), 1, 3);
-    const costPerBatch = num(ing.cost, 0) * num(ing.yield, 1);
-    const totalCost = costPerBatch * batches;
+    const c = core();
+    const costPerBatch = c && typeof c.prepBatchCost === 'function'
+      ? num(c.prepBatchCost(s, ing.id, 1), 0)
+      : num(ing.cost, 0) * num(ing.yield, 1);
+    const totalCost = c && typeof c.prepBatchCost === 'function'
+      ? num(c.prepBatchCost(s, ing.id, batches), 0)
+      : costPerBatch * batches;
     const node = !unlocked ? researchNodeDef(ing.unlock) : null;
     const meta = '成本 ' + coin(costPerBatch) + '/批 · 出成 ' + num(ing.yield, 1) + ' 份/批 · ' +
       num(ing.prepMin, 0) + ' 分钟';
@@ -708,11 +761,15 @@
       '</div>' +
     '</div>';
 
+    const range = f.demandRange || { low: num(f.expectedOrders, 0), high: num(f.expectedOrders, 0) };
     const summary = '<div class="setup-summary">' +
       '<span>菜单 <b>' + totalMenu + '</b> 款</span>' +
       '<span>在售 <b>' + activeCount + '</b> 款</span>' +
       '<span>在售均价 <b>' + coin(avgPrice) + '</b></span>' +
-      '<span>预计订单 <b>' + num(f.expectedOrders, 0) + '</b> 单</span>' +
+      '<span>预计订单 <b>' + num(range.low, 0) + '–' + num(range.high, 0) + '</b> 单</span>' +
+      '<span>预计毛利 <b>' + coin(num(f.expectedGross, 0)) + '</b></span>' +
+      (num(f.menuBreadth, 1) > 1 ? '<span>菜单加成 <b>+' + Math.round((num(f.menuBreadth, 1) - 1) * 100) + '%</b></span>' : '') +
+      (f.novelty && f.novelty.length ? '<span>新品加成 <b>+' + Math.round((num(f.noveltyTraffic, 1) - 1) * 100) + '%</b></span>' : '') +
       (lockedCount ? '<span>未解锁 <b>' + lockedCount + '</b> 款</span>' : '') +
     '</div>';
 
@@ -721,7 +778,7 @@
       : '<div class="empty-hint">没有找到这款饮品。</div>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout">定价是自己的事，客人会用订单投票。</div>' +
+      '<div class="setup-callout">定价是自己的事，客人会用订单投票；新品会自动上架，缺料时先在菜单里停售，避免客人等太久。研发带来的菜单加成看上面的「预计毛利」。</div>' +
       filterHTML + summary +
       '<div class="setup-menu-list">' + listHTML + '</div>' +
     '</div>';
@@ -736,16 +793,24 @@
     const price = entry ? num(entry.price, d.price) : num(d.price, 20);
     const deliveryPrice = entry ? num(entry.deliveryPrice, price + 2) : num(d.price, 20) + 2;
     const margin = price - cost;
+    const marginPct = price > 0 ? Math.round(margin / price * 100) : 0;
+    const deliveryMargin = deliveryPrice - num(core().drinkCost ? core().drinkCost(d.id, true) : cost, cost);
+    const novelty = core().noveltyDrinks ? core().noveltyDrinks(s) : [];
+    const isNew = novelty.indexOf(d.id) >= 0;
     const attraction = byDrink[d.id] ? num(byDrink[d.id].weight, 0) : null;
     const node = !unlocked ? researchNodeDef(d.unlock) : null;
     const active = !!(entry && entry.active);
     const tags = (d.tags || []).slice(0, 2)
       .map(t => '<span class="setup-tag">' + esc(tagName(t)) + '</span>').join('');
-    const statusTags =
+    const affinity = byDrink[d.id] ? num(byDrink[d.id].affinity, 1) : 1;
+    let statusTags =
       (unlocked
         ? (active ? '<span class="setup-tag is-on">在售</span>' : '<span class="setup-tag">停售</span>') +
           (makeable ? '<span class="setup-tag is-ok">可做</span>' : '<span class="setup-tag is-warn">缺料</span>')
         : '<span class="setup-tag is-lock">未解锁</span>') +
+      (isNew ? '<span class="setup-tag is-new">新品</span>' : '') +
+      (affinity >= 1.08 ? '<span class="setup-tag is-hot" title="天气/事件偏好 ×' + (Math.round(affinity * 100) / 100) + '">今日热</span>' : '') +
+      (affinity <= .92 ? '<span class="setup-tag is-cold" title="天气/事件偏好 ×' + (Math.round(affinity * 100) / 100) + '">今日冷</span>' : '') +
       (tags ? tags : '');
     let controls;
     if (unlocked && entry) {
@@ -773,10 +838,20 @@
     const heat = attraction == null ? (active ? '—' : '未在售') : attraction >= 1.15 ? '高' : attraction >= .9 ? '中' : '低';
     const meta = '<div class="setup-menu-meta">' +
       '<span>成本 <b>' + coin(cost) + '</b></span>' +
-      '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b></span>' +
+      '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b>（' + marginPct + '%）</span>' +
+      '<span class="' + (deliveryMargin < 0 ? 'is-bad' : '') + '">外卖毛利 <b>' + coin(deliveryMargin) + '</b></span>' +
       '<span>建议价 <b>' + coin(num(d.price, 0)) + '</b></span>' +
       '<span>热度 <b>' + esc(heat) + '</b></span>' +
     '</div>';
+    const impact = entry && core().priceImpact ? core().priceImpact(s, d.id) : null;
+    const impactHTML = impact
+      ? '<div class="setup-menu-impact' + (impact.delta < -.1 ? ' is-drop' : impact.delta > .05 ? ' is-up' : '') + '">' +
+          '<span>预计日销 <b>' + esc(impact.cups) + '</b> 杯</span>' +
+          '<span>比建议价 <b>' + (impact.delta >= 0 ? '+' : '') + Math.round(impact.delta * 100) + '%</b></span>' +
+          '<span>日毛利 <b>≈' + coin(impact.dailyGross) + '</b></span>' +
+          '<span>定价 <b>' + esc(impact.position) + '</b></span>' +
+        '</div>'
+      : '';
     return '<article class="setup-menu-row' + (unlocked ? '' : ' is-locked') + (active ? '' : ' is-off') + '">' +
       '<span class="setup-menu-cup">' + artCup(d, 34) + '</span>' +
       '<div class="setup-menu-main">' +
@@ -784,6 +859,7 @@
           '<span class="setup-brand">' + esc(d.brand) + '</span>' + statusTags + '</div>' +
         '<div class="setup-menu-recipe">' + esc(recipeText(d.recipe)) + '</div>' +
         meta +
+        impactHTML +
       '</div>' +
       controls +
     '</article>';
@@ -911,7 +987,7 @@
     const research = list('RESEARCH');
     const ownedSet = new Set((s.research && s.research.nodes) || []);
     const branchLabels = (data().LABELS || {}).BRANCH || {};
-    const branches = ['ingredient', 'menu', 'business'];
+    const branches = ['ingredient', 'menu', 'business', 'env'];
     const byIdMap = Object.fromEntries(research.map(n => [n.id, n]));
     const memo = new Map();
     const depths = Object.fromEntries(research.map(n => [n.id, researchDepth(n.id, byIdMap, memo)]));
@@ -944,7 +1020,7 @@
     '</section>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout">钱花在配方和设备上，店才会长得快。</div>' +
+      '<div class="setup-callout">钱花在配方和设备上，店才会长得快。每解锁一款新品都会扩大菜单吸引力（在售款越多客流越高），新品上架 3 天内有额外客流与点单加成。</div>' +
       '<div class="setup-tree">' + sections + '</div>' +
       equipmentHTML +
     '</div>';
@@ -1020,6 +1096,130 @@
     let out = '';
     for (let i = 0; i < total; i++) out += '<i class="' + (i < on ? 'is-on' : '') + '"></i>';
     return out;
+  }
+
+  // ---------------------------------------------------------------
+  // 店面环境
+  // ---------------------------------------------------------------
+  function pctText(v) {
+    return (v >= 0 ? '+' : '−') + Math.round(Math.abs(v) * 100) + '%';
+  }
+
+  function renderEnvironment(s) {
+    const C = core();
+    if (!C || typeof C.envEffects !== 'function') return '<div class="empty-hint">环境数据未就绪。</div>';
+    const env = C.envEffects(s);
+    const defs = list('ENVIRONMENT');
+    const nodes = list('RESEARCH').filter(n => n.branch === 'env');
+    const owned = new Set((s.research && s.research.nodes) || []);
+    const cards = defs.map(def => {
+      const lv = num(env.levels[def.id], 0);
+      const pips = [0, 1, 2].map(i => '<i class="' + (i < lv ? 'is-on' : '') + '"></i>').join('');
+      const next = nodes.find(n => !owned.has(n.id) && num((n.unlocks.env || {})[def.id], 0) > 0) || null;
+      let action = '<span class="setup-reason">已满级，环境分 +' + lv + '</span>';
+      if (next) {
+        const check = C.canBuyResearch(s, next.id);
+        action = '<button type="button" class="btn btn-sm' + (check.ok ? ' btn-primary' : '') + '" data-act="buy-research" data-id="' + esc(next.id) + '" data-focus="env-' + esc(next.id) + '"' +
+          (check.ok ? '' : ' disabled title="' + esc(check.reason || '') + '"') + '>研发「' + esc(next.name) + '」' + coin(next.cost) + '</button>' +
+          (check.ok ? '' : '<span class="setup-reason">' + esc(check.reason || '') + '</span>');
+      }
+      return '<article class="setup-card setup-env-card" style="--env-color:' + esc(def.color) + '">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">' + esc(def.id.toUpperCase()) + '</p><h3>' + esc(def.name) + '</h3></div>' +
+          '<span class="setup-badge">Lv ' + lv + ' / 3</span></header>' +
+        '<p class="setup-env-desc">' + esc(def.desc) + '</p>' +
+        '<div class="setup-env-level"><span class="setup-env-pips">' + pips + '</span><span>' + esc(def.effect) + '</span></div>' +
+        '<div class="setup-env-action">' + action + '</div>' +
+      '</article>';
+    }).join('');
+    const summary = '<div class="setup-summary">' +
+      '<span>环境分 <b>' + env.score + '/12</b></span>' +
+      '<span>客流 <b>' + pctText(env.demandMult - 1) + '</b></span>' +
+      '<span>顾客耐心 <b>' + pctText(env.patienceMult - 1) + '</b></span>' +
+      '<span>价格容忍 <b>' + pctText(env.priceTolerance) + '</b></span>' +
+      '<span>好评口碑 <b>' + pctText(env.repGain) + '</b></span>' +
+      '<span>出杯速度 <b>' + pctText(env.staffSpeed - 1) + '</b></span>' +
+    '</div>';
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout">环境是软实力：座位留客、灯光攒口碑、绿植撑价格、音乐提出杯。<b>' + esc(pctText(env.priceTolerance)) + '</b> 的价格容忍意味着贵一点也不会那么掉销量。</div>' +
+      summary +
+      '<div class="setup-grid-2 setup-env-grid">' + cards + '</div>' +
+      '<p class="setup-note">环境等级来自「研发设备 → 店面环境」分支；整体环境设计可把四项各再 +1。</p>' +
+    '</div>';
+  }
+
+  // ---------------------------------------------------------------
+  // 选址 / 连锁
+  // ---------------------------------------------------------------
+  function renderLocation(s) {
+    const C = core();
+    if (!C || typeof C.relocationOptions !== 'function') return '<div class="empty-hint">位置数据未就绪。</div>';
+    const current = C.locationOf ? C.locationOf(s) : null;
+    const options = C.relocationOptions(s);
+    const branches = (s.chain && Array.isArray(s.chain.branches)) ? s.chain.branches : [];
+    const managers = C.branchManagerCandidates ? C.branchManagerCandidates(s) : [];
+    const maxBranches = num(s.chain && s.chain.max, 2);
+    const currentName = current ? current.name : '街角小店';
+
+    const locationCards = options.map(loc => {
+      const currentCard = loc.current;
+      const check = currentCard ? { ok: false, reason: '当前门店' } : C.canRelocate(s, loc.id);
+      const button = currentCard
+        ? '<span class="setup-tag is-on">当前门店</span>'
+        : '<button type="button" class="btn btn-sm' + (check.ok ? ' btn-primary' : '') + '" data-act="relocate" data-id="' + esc(loc.id) + '"' +
+            (check.ok ? '' : ' disabled title="' + esc(check.reason || '') + '"') + '>搬到这里 · ' + coin(loc.relocateCost) + '</button>';
+      return '<article class="setup-card setup-location-card' + (currentCard ? ' is-current' : '') + '">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">LOCATION</p><h3>' + esc(loc.name) + '</h3></div>' +
+          '<span class="setup-badge">' + esc(loc.short) + '</span></header>' +
+        '<p class="setup-note">' + esc(loc.desc) + '</p>' +
+        '<div class="setup-location-stats">' +
+          '<span>租金 <b>' + coin(loc.rent) + '/天</b><em>约 ' + coin(loc.rent * 30) + '/月</em></span>' +
+          '<span>客流 <b>×' + (Math.round(num(loc.demandMult, 1) * 100) / 100).toFixed(2) + '</b></span>' +
+          '<span>价格容忍 <b>' + pctText(num(loc.priceTolerance, 0)) + '</b></span>' +
+        '</div>' +
+        '<div class="setup-location-actions">' + button +
+          (!currentCard && !check.ok ? '<span class="setup-reason">' + esc(check.reason || '') + '</span>' : '') +
+          (!currentCard ? '<span class="setup-note">门槛：第 ' + num(loc.minDay, 1) + ' 天 · 口碑 ' + num(loc.minRep, 0) + '</span>' : '') +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    const branchCards = branches.length
+      ? '<div class="setup-branch-list">' + branches.map(branch => {
+          const f = C.branchForecast ? C.branchForecast(s, branch) : null;
+          const loc = options.find(x => x.id === branch.locationId) || {};
+          return '<div class="setup-branch-row">' +
+            '<div><b>' + esc(branch.name) + '</b><span>' + esc(loc.name || branch.locationId) + ' · 店长 ' + esc(branch.manager && branch.manager.name || '—') +
+              '（管理 ' + num(branch.manager && branch.manager.skill, 1) + '）· ' + num(branch.staffCount, 0) + ' 名店员</span></div>' +
+            (f ? '<div class="setup-branch-kpi"><span>预计 <b>' + f.cups + '</b> 杯/天</span><span>净利 <b>' + coin(f.profit) + '</b></span></div>' : '') +
+          '</div>';
+        }).join('') + '</div>'
+      : '<div class="empty-hint">还没有分店。分店由店长全权经营，日结自动计入分店净利。</div>';
+
+    const openCards = options.filter(loc => !loc.current).map(loc => {
+      const buttons = managers.length
+        ? managers.map(person => {
+            const check = C.canOpenBranch(s, loc.id, person.id);
+            return '<button type="button" class="btn btn-sm' + (check.ok ? ' btn-primary' : '') + '" data-act="open-branch" data-location="' + esc(loc.id) + '" data-manager="' + esc(person.id) + '"' +
+              (check.ok ? '' : ' disabled title="' + esc(check.reason || '') + '"') + '>开分店 · ' + esc(person.name) + '</button>' +
+              (check.ok ? '' : '<span class="setup-reason">' + esc(check.reason || '') + '</span>');
+          }).join('')
+        : '<span class="setup-note">需要一名管理熟练度 3 以上的正式店员。</span>';
+      return '<div class="setup-open-branch">' +
+        '<div class="setup-open-branch-head"><b>' + esc(loc.name) + '分店</b><span>投入 ' + coin(loc.branchCost) + ' · 租金 ' + coin(loc.rent) + '/天 · ' + num(loc.branchStaff, 2) + ' 名店员</span></div>' +
+        '<div class="setup-open-branch-actions">' + buttons + '</div>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="setup-stack">' +
+      '<div class="setup-callout">当前位置：<b>' + esc(currentName) + '</b>。搬迁会换租金、客流和价格容忍度，不改菜单和员工；分店由一名店长独立经营，日结自动结算。</div>' +
+      '<div class="setup-location-grid">' + locationCards + '</div>' +
+      '<section class="setup-card">' +
+        '<header class="setup-card-head"><div><p class="eyebrow">CHAIN</p><h3>连锁分店</h3></div>' +
+          '<span class="setup-badge">' + branches.length + ' / ' + maxBranches + '</span></header>' +
+        branchCards +
+        (branches.length >= maxBranches ? '<p class="setup-note">分店数量已达上限。</p>' : openCards) +
+      '</section>' +
+    '</div>';
   }
 
   // ---------------------------------------------------------------
@@ -1160,12 +1360,16 @@
           '<span class="setup-role">' + esc(c.roleName || roleLabel(c.role)) + '</span></div>' +
         skillChipsHtml(c, false) +
         '<div class="setup-person-stats">' +
+          '<span>主岗 <b>' + esc(num(c.skills && c.skills[c.role], 1)) + '/5</b></span>' +
           '<span>速度 ' + esc(num(c.speed, 0)) + '/5 ' + pipsHtml(c.speed, 5) + '</span>' +
           '<span>准确 ' + esc(num(c.accuracy, 0)) + '/5 ' + pipsHtml(c.accuracy, 5) + '</span>' +
         '</div>' +
         '<div class="setup-person-foot"><span>日薪 ' + fmtMoney(c.wage) + '</span>' +
           '<span>签约金 ' + fmtMoney(fee) + '</span>' +
           '<span>体力 ' + num(c.stamina, 100) + '</span></div>' +
+        (c.role === 'manager'
+          ? '<div class="setup-xp-row"><span>管理岗：全员少出错、体力更耐用、工资与废料费打折、差评冲击更小</span></div>'
+          : '') +
       '</div>' +
       '<div class="setup-person-actions">' +
         '<button type="button" class="btn btn-sm btn-primary" data-act="hire" data-index="' + index + '"' +
@@ -1189,6 +1393,15 @@
       const nextText = p.next == null ? '满级' : p.xp + '/' + p.next;
       return '<span>' + esc(STAFF_SKILL_LABEL[st] || st) + ' 经验 ' + nextText + '</span>';
     }).join('');
+    const mgr = core() && core().managerEffects && assigned.indexOf('manager') >= 0 ? core().managerEffects(s) : null;
+    const mgrLine = mgr && mgr.skill
+      ? '<div class="setup-xp-row"><span>管理 ' + mgr.skill +
+          ' · 出错 −' + (Math.round(mgr.errorCut * 1000) / 10) + '%' +
+          ' · 体力 −' + Math.round(mgr.staminaDrain * 100) + '% / 回 +' + Math.round(mgr.staminaRecover * 100) + '%' +
+          ' · 工资 −' + Math.round(mgr.wageDiscount * 100) + '%' +
+          ' · 废料 −' + Math.round(mgr.wasteDiscount * 100) + '%' +
+          ' · 差评 −' + Math.round(mgr.repShield * 100) + '%</span></div>'
+      : '';
     const assignmentButton = assigned.length === 0
       ? '<button type="button" class="btn btn-sm btn-primary" data-act="assign-staff" data-id="' + esc(person.id) + '"' +
           ' data-station="' + esc(targetStation) + '"' + (canAssign ? '' : ' disabled') + '>上岗</button>'
@@ -1212,6 +1425,7 @@
           '<span>工位：' + esc(staffStationsText(person)) + '</span></div>' +
         skillChipsHtml(person, true) +
         (xpLine ? '<div class="setup-xp-row">' + xpLine + '</div>' : '') +
+        mgrLine +
       '</div>' +
       '<div class="setup-person-actions">' +
         assignmentButton +
@@ -1381,6 +1595,8 @@
       case 'rider-mode': doSetRiderMode(s, ds); return;
       case 'take-loan': doTakeLoan(s, ds); return;
       case 'repay-loan': doRepayLoan(s, ds); return;
+      case 'relocate': doRelocate(s, ds); return;
+      case 'open-branch': doOpenBranch(s, ds); return;
       default: return;
     }
   }
@@ -1394,6 +1610,18 @@
     const result = core().setShopName(s, next);
     if (!result || !result.ok) { failed(result && result.reason ? result.reason : '改不了这个名字'); return; }
     succeeded('招牌换成「' + result.shopName + '」。');
+  }
+
+  function doRelocate(s, ds) {
+    const result = core().relocateShop(s, ds.id);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '现在不能搬迁'); return; }
+    succeeded('搬到「' + (result.location && result.location.name || ds.id) + '」。');
+  }
+
+  function doOpenBranch(s, ds) {
+    const result = core().openBranch(s, ds.location, ds.manager);
+    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '现在不能开分店'); return; }
+    succeeded('「' + (result.branch && result.branch.name || '分店') + '」开业，店长已到岗。');
   }
 
   function doOpenShop(s) {    if (s && Array.isArray(s.prepTasks) && s.prepTasks.length) {

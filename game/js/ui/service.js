@@ -92,7 +92,8 @@
     prepOpen: false,         // 营业中备料面板
     prepStation: 'tea',      // 当前备料工位
     prepBatches: {},         // ingredientId -> 1..3
-    closeConfirm: false      // 提前闭店二次确认
+    closeConfirm: false,     // 提前闭店二次确认
+    cancelId: null           // 退单二次确认
   };
 
   // ---------------------------------------------------------------
@@ -182,6 +183,17 @@
     const C = core();
     if (C && C._debug && isFinite(C._debug.CLOSE_MIN)) return C._debug.CLOSE_MIN;
     return DEFAULT_CLOSE_MINUTE;
+  }
+
+  function lastOrderBeforeClose() {
+    const D = data();
+    const fromBalance = D.BALANCE && Number(D.BALANCE.lastOrderBeforeClose);
+    if (isFinite(fromBalance) && fromBalance >= 0) return fromBalance;
+    return 10;
+  }
+  function gameMinutesPerSecond() {
+    const v = Number((data().BALANCE || {}).gameMinutesPerSecond);
+    return isFinite(v) && v > 0 ? v : 2;
   }
 
   function toast(message) {
@@ -395,6 +407,8 @@
       const list = all.filter(def.matches);
       if (def.id === 'queued') {
         list.sort(function (a, b) {
+          const priority = (b.priority ? 1 : 0) - (a.priority ? 1 : 0);
+          if (priority) return priority;
           const nowMin = state.clock ? state.clock.minute : 0;
           const ua = a.type === 'delivery' && a.deadline ? a.deadline - nowMin : Number(a.patience);
           const ub = b.type === 'delivery' && b.deadline ? b.deadline - nowMin : Number(b.patience);
@@ -420,7 +434,20 @@
   function lostReason(order) {
     if (order.lostReason === 'closed') return '打烊未完成';
     if (order.lostReason === 'late') return '外卖超时';
+    if (order.lostReason === 'stockout') return '缺料没等到';
+    if (order.lostReason === 'cancelled') return '主动退单';
     return '等太久离开';
+  }
+  // 排队中的订单是不是在等一款当下还做不出来的饮品（缺料，而不是缺人手）。
+  function waitingOnStock(state, order) {
+    const C = core();
+    if (!C || typeof C.canConsumeCup !== 'function' || !order.targetCup) return false;
+    return safe(function () { return !C.canConsumeCup(state, order.targetCup).ok; }, false);
+  }
+  function repPartsText(state) {
+    const rp = state.repParts || {};
+    const v = k => Math.round(clampNum(Number(rp[k] != null ? rp[k] : state.rep), 0, 100));
+    return '口味 ' + v('taste') + ' · 速度 ' + v('speed') + ' · 服务 ' + v('service') + ' · 性价比 ' + v('value');
   }
 
   // ---------------------------------------------------------------
@@ -433,10 +460,23 @@
     const fx = C && typeof C.forecast === 'function'
       ? safe(function () { return C.forecast(state); }, null)
       : null;
+    const actual = fx && fx.actual ? fx.actual : null;
+    const target = actual ? Math.max(0, Number(actual.total) || 0) : (fx ? Math.max(0, Number(fx.expectedOrders) || 0) : 0);
+    const servedNow = Math.max(0, Number(state.stats && state.stats.served) || 0);
+    const donePct = target > 0 ? Math.min(100, Math.round(servedNow / target * 100)) : 0;
+    const peak = fx && fx.window && Number(fx.window.weight) >= 1.2 ? fx.window : null;
     const remain = Math.max(0, Math.round(closeMinute() - minute));
     const remainText = remain >= 60
       ? Math.floor(remain / 60) + ' 小时' + (remain % 60 ? ' ' + (remain % 60) + ' 分' : '')
       : remain + ' 分钟';
+    const lastOrderMinute = closeMinute() - lastOrderBeforeClose();
+    const overtime = minute >= closeMinute();
+    const liveOrders = ordersOf(state).filter(o => !['done', 'lost'].includes(o.status)).length;
+    const closeChip = overtime
+      ? '<span class="chip svc-warn-chip" title="已停止接单，正在把剩下的单做完">收尾中 · 还剩 ' + liveOrders + ' 单</span>'
+      : minute >= lastOrderMinute
+        ? '<span class="chip svc-warn-chip" title="打烊前 10 分钟不再接新客">已停止接单 · ' + esc(timeText(lastOrderMinute)) + ' 起收尾</span>'
+        : '<span class="chip svc-close-chip" title="距离自动打烊">距打烊 ' + esc(remainText) + '</span>';
     const stats = state.stats || {};
     return '<div class="svc-top">' +
       '<div class="svc-chips">' +
@@ -444,10 +484,12 @@
         '<span class="chip">现金 <b>' + esc(fmtMoney(state.cash)) + '</b></span>' +
         '<span class="chip">堂食 <b>' + activeWalkinCount(state) + '</b></span>' +
         '<span class="chip">外卖 <b>' + activeDeliveryCount(state) + '</b></span>' +
-        (fx ? '<span class="chip" title="今日预计进店客流">客流 <b>' + esc(fx.walkins) + '</b></span>' : '') +
-        '<span class="chip svc-close-chip" title="距离自动打烊">距打烊 ' + esc(remainText) + '</span>' +
+        (fx ? '<span class="chip" title="今日实际排单 / 预计排单">目标 <b>' + esc(target) + '</b> · 已出 ' + esc(servedNow) + (target ? ' · ' + donePct + '%' : '') + '</span>' : '') +
+        (peak ? '<span class="chip svc-peak-chip" title="当前是今天的客流高峰">' + esc(peak.label || '高峰') + '</span>' : '') +
+        '<span class="chip chip-rep" title="口碑 ' + Math.round(state.rep) + ' / 100 · ' + esc(repPartsText(state)) + '">口碑 <b>' + Math.round(state.rep) + '</b> <em>' + esc(repPartsText(state)) + '</em></span>' +
+        closeChip +
         '<span class="chip">已出杯 <b>' + esc(stats.served || 0) + '</b></span>' +
-        (stats.stockoutLost ? '<span class="chip svc-warn-chip" title="缺料没能下单的客人">缺料损失 <b>' + esc(stats.stockoutLost) + '</b></span>' : '') +
+        (stats.stockoutLost ? '<span class="chip svc-warn-chip" title="缺料等到耐心结束才离开的客人">缺料流失 <b>' + esc(stats.stockoutLost) + '</b></span>' : '') +
         (stats.lost ? '<span class="chip svc-warn-chip">流失 <b>' + esc(stats.lost) + '</b></span>' : '') +
       '</div>' +
       '<div class="svc-top-actions">' +
@@ -491,6 +533,7 @@
     } else if (review) {
       rewards.push('<span>+' + esc(fmtMoney(r.price)) + '</span>');
       if (Number(review.tips) > 0) rewards.push('<span>小费 +' + esc(fmtMoney(review.tips)) + '</span>');
+      if (review.handmade) rewards.push('<span>手作 +' + esc(review.handmade) + '</span>');
       if (review.score != null) rewards.push('<span>评分 ' + esc(review.score) + ' / 100</span>');
       if (review.sequenceScore) rewards.push('<span>顺序 +' + esc(review.sequenceScore) + '</span>');
     }
@@ -562,7 +605,7 @@
     const pct = clampNum((Number(order.patience) || 0) / max * 100, 0, 100);
     const cls = pct <= 25 ? ' is-low' : pct <= 50 ? ' is-mid' : '';
     return '<span class="patience-mini svc-patience' + cls + '" aria-label="顾客耐心"><i style="width:' + pct.toFixed(1) + '%"></i></span>' +
-      '<span class="svc-timer-text">耐心 ' + Math.max(0, Math.ceil(Number(order.patience) || 0)) + 's</span>';
+      '<span class="svc-timer-text">耐心 ' + Math.max(0, Math.ceil(Number(order.patience) || 0)) + ' 分钟</span>';
   }
   function deadlineHtml(state, order) {
     const minute = state.clock ? state.clock.minute : 0;
@@ -572,16 +615,17 @@
       (order.riderName ? '<span class="svc-rider">骑手 · ' + esc(order.riderName) + '</span>' : '');
   }
   function progressHtml(state, order) {
+    const gmps = gameMinutesPerSecond();
     if (order.status === 'making') {
       const left = Math.max(0, Number(order.makeRemaining) || 0);
       const who = order.staffId ? staffName(state, order.staffId) : '';
-      return '<span class="svc-running">' + (who ? esc(who) + ' 制作中' : '制作中') + ' · 约 ' + left.toFixed(1) + 's</span>';
+      return '<span class="svc-running">' + (who ? esc(who) + ' 制作中' : '制作中') + ' · 约 ' + Math.ceil(left * gmps) + ' 分钟</span>';
     }
     if (order.status === 'packing') {
-      return '<span class="svc-running">打包中 · 约 ' + Math.max(0, Number(order.packRemaining) || 0).toFixed(1) + 's</span>';
+      return '<span class="svc-running">打包中 · 约 ' + Math.ceil(Math.max(0, Number(order.packRemaining) || 0) * gmps) + ' 分钟</span>';
     }
     if (order.status === 'delivering') {
-      return '<span class="svc-running">' + (order.riderName ? esc(order.riderName) : '骑手') + ' 配送中 · 约 ' + Math.max(0, Number(order.deliveryRemaining) || 0).toFixed(1) + 's</span>';
+      return '<span class="svc-running">' + (order.riderName ? esc(order.riderName) : '骑手') + ' 配送中 · 约 ' + Math.ceil(Math.max(0, Number(order.deliveryRemaining) || 0) * gmps) + ' 分钟</span>';
     }
     return '';
   }
@@ -601,6 +645,10 @@
       badges.push('<span class="svc-badge is-status">' + esc(STATUS_LABEL[order.status] || order.status) + '</span>');
     }
     if (order.late && order.status !== 'done' && order.status !== 'lost') badges.push('<span class="svc-badge is-warn">超时</span>');
+    if (order.priority && order.status !== 'done' && order.status !== 'lost') badges.push('<span class="svc-badge is-priority">加急</span>');
+    if ((order.status === 'queued' || order.status === 'making') && waitingOnStock(state, order)) {
+      badges.push('<span class="svc-badge is-warn" title="原料还没备出来，现在补料还来得及">缺料</span>');
+    }
     if (order.errors && order.errors.length) badges.push('<span class="svc-badge is-warn">' + esc(order.errors.join('、')) + '</span>');
 
     let foot = '';
@@ -616,11 +664,23 @@
     } else if (order.status === 'lost') {
       foot = '<span class="svc-review">客人没等到这杯。</span>';
     }
+    // 排队中可加急；缺料单可主动退单（二次确认），避免只能看着客人流失。
+    let actions = '';
+    if (order.status === 'queued') {
+      actions = '<div class="svc-order-actions">' +
+        '<button class="btn btn-sm svc-pin-btn" type="button" data-act="pin-order" data-order-id="' + esc(order.id) + '" data-focus="pin-' + esc(order.id) + '">' +
+          (order.priority ? '取消加急' : '加急') + '</button>' +
+        (waitingOnStock(state, order)
+          ? '<button class="btn btn-sm svc-danger" type="button" data-act="cancel-order" data-order-id="' + esc(order.id) + '" data-focus="cancel-' + esc(order.id) + '">' +
+              (ui.cancelId === order.id ? '确认退单？' : '告知售罄') + '</button>'
+          : '') +
+      '</div>';
+    }
 
     const timer = order.type === 'walkin'
       ? '<div class="svc-timer-row">' + patienceBarHtml(order) + '</div>'
       : '<div class="svc-timer-row">' + deadlineHtml(state, order) + '</div>';
-    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + (customer.vip ? ' is-vip' : '') + '">' +
+    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + (customer.vip ? ' is-vip' : '') + (order.priority ? ' is-priority' : '') + '">' +
       '<div class="ticket-top">' +
         '<div class="svc-order-cup">' + orderCupSvg(order, 52) + '</div>' +
         '<div class="svc-order-main">' +
@@ -633,7 +693,7 @@
       stageFlowHtml(order) +
       timer +
       '<div class="recipe-line svc-order-recipe">' + esc(cupSummary(order.targetCup)) + '</div>' +
-      (foot ? '<div class="svc-order-foot">' + foot + '</div>' : '') +
+      (foot || actions ? '<div class="svc-order-foot">' + foot + actions + '</div>' : '') +
     '</article>';
   }
 
@@ -961,18 +1021,38 @@
         if (!p) return '';
         return '<span>' + esc(ROLE_SHORT[role] || role) + ' ' + p.xp + '/' + (p.next == null ? 'MAX' : p.next) + '</span>';
       }).join('');
+      const mgr = C && typeof C.managerEffects === 'function' && staffStations(s).indexOf('manager') >= 0
+        ? safe(function () { return C.managerEffects(state); }, null)
+        : null;
+      const stationButtons = ['prep', 'maker', 'packer', 'rider', 'manager'].map(function (st) {
+        const active = staffStations(s).indexOf(st) >= 0;
+        const skill = clampNum(Number(skills[st]) || (s.role === st ? s.accuracy : 1), 1, 5);
+        return '<button type="button" class="svc-station-chip' + (active ? ' is-active' : '') + '"' +
+          ' data-act="staff-station" data-id="' + esc(s.id) + '" data-station="' + esc(st) + '"' +
+          ' title="熟练度 ' + skill + '/5，点按换岗">' + esc(ROLE_SHORT[st] || st) + ' <b>' + skill + '</b></button>';
+      }).join('');
+      const mgrLine = mgr && mgr.skill
+        ? '<div class="svc-staff-xp"><span>管理 ' + mgr.skill +
+            ' · 出错 −' + (Math.round(mgr.errorCut * 1000) / 10) + '%' +
+            ' · 体力 −' + Math.round(mgr.staminaDrain * 100) + '% / 回 +' + Math.round(mgr.staminaRecover * 100) + '%' +
+            ' · 工资 −' + Math.round(mgr.wageDiscount * 100) + '%' +
+            ' · 废料 −' + Math.round(mgr.wasteDiscount * 100) + '%' +
+            ' · 差评 −' + Math.round(mgr.repShield * 100) + '%</span></div>'
+        : '';
       return '<div class="svc-staff-card">' +
         '<div class="svc-staff-name"><b>' + esc(s.name) + '</b><span class="chip">' + esc(roleName(s.role)) + '</span>' +
           (s.temporary ? '<span class="chip">兼职</span>' : '') + '</div>' +
         '<div class="svc-staff-meta">' + esc(staffStations(s).map(x => STATION_LABEL[x] || x).join(' + ') || '未排班') + ' · ' + esc(STAFF_STATUS_LABEL[s.status] || s.status) +
           (making ? ' · 在制 ' + making + ' 单' : '') + '</div>' +
         '<div class="svc-staff-skills">' + skillLine + '</div>' +
+        '<div class="svc-station-row">' + stationButtons + '</div>' +
         (xpLine ? '<div class="svc-staff-xp">' + xpLine + '</div>' : '') +
+        mgrLine +
         '<div class="svc-stamina"><span class="xp-bar"><i style="width:' + stamina + '%"></i></span><em>体力 ' + Math.round(stamina) + '</em></div>' +
       '</div>';
     }).join('');
     return '<section class="card svc-card">' + head + '<div class="svc-staff">' + cards + '</div>' +
-      '<p class="svc-note">店员可以身兼数职，熟练度不同。</p>' +
+      '<p class="svc-note">点岗位可立刻换岗；制作中的单会回到队列。店员可以身兼数职，熟练度不同。</p>' +
     '</section>';
   }
 
@@ -1029,6 +1109,10 @@
       ui.draft = null;
       ui.draftOrderId = null;
       ui.sequence = [];
+    }
+    if (ui.cancelId) {
+      const cancelling = orderById(state, ui.cancelId);
+      if (!cancelling || cancelling.status !== 'queued' || !waitingOnStock(state, cancelling)) ui.cancelId = null;
     }
     if (state.phase !== 'service') ui.prepOpen = false;
     if (state.phase !== 'service') ui.closeConfirm = false;
@@ -1270,6 +1354,40 @@
       if (act === 'request-close') { requestEarlyClose(); return; }
       if (act === 'cancel-close') { ui.closeConfirm = false; refreshSelf(); return; }
       if (act === 'confirm-close') { confirmEarlyClose(); return; }
+      if (act === 'pin-order') {
+        const state = stateNow();
+        const C = core();
+        const id = btn.getAttribute('data-order-id');
+        const order = orderById(state, id);
+        if (!state || !C || !order) { toast('订单不存在'); return; }
+        const res = C.setOrderPriority(state, id, !order.priority);
+        if (!res || !res.ok) { toast((res && res.reason) || '加急失败'); return; }
+        afterChange(order.priority ? '已加急。' : '已取消加急。');
+        return;
+      }
+      if (act === 'cancel-order') {
+        const state = stateNow();
+        const C = core();
+        const id = btn.getAttribute('data-order-id');
+        if (!state || !C) return;
+        if (ui.cancelId !== id) { ui.cancelId = id; refreshSelf(); return; }
+        ui.cancelId = null;
+        const res = C.cancelOrder(state, id);
+        if (!res || !res.ok) { toast((res && res.reason) || '退单失败'); refreshSelf(); return; }
+        afterChange('已退单，记为流失。');
+        return;
+      }
+      if (act === 'staff-station') {
+        const state = stateNow();
+        const C = core();
+        const id = btn.getAttribute('data-id');
+        const station = btn.getAttribute('data-station');
+        if (!state || !C || typeof C.toggleStaffStation !== 'function') { toast('现在不能换岗'); return; }
+        const res = C.toggleStaffStation(state, id, station);
+        if (!res || !res.ok) { toast((res && res.reason) || '换岗失败'); return; }
+        afterChange('已换岗。');
+        return;
+      }
       if (act === 'prep-station') { ui.prepStation = btn.getAttribute('data-station') || 'tea'; refreshSelf(); return; }
       if (act === 'prep-batch') {
         const id = btn.getAttribute('data-id');

@@ -13,14 +13,17 @@
   const DRINKS = D.DRINKS || [];
   const RESEARCH = D.RESEARCH || [];
   const EQUIPMENT = D.EQUIPMENT || [];
+  const ENVIRONMENT = D.ENVIRONMENT || [];
   const STAFF_ROLES = D.STAFF_ROLES || [];
   const CAMPAIGNS = D.CAMPAIGNS || [];
   const WEATHERS = D.WEATHERS || [];
   const EVENTS = D.EVENTS || [];
   const B = D.BALANCE || {};
   const LABELS = D.LABELS || {};
+  const LOCATIONS = D.LOCATIONS || [];
   const ING = Object.fromEntries(INGREDIENTS.map(x => [x.id, x]));
   const DRINK = Object.fromEntries(DRINKS.map(x => [x.id, x]));
+  const LOC = Object.fromEntries(LOCATIONS.map(x => [x.id, x]));
   const NODE = Object.fromEntries(RESEARCH.map(x => [x.id, x]));
   const ROLE = Object.fromEntries(STAFF_ROLES.map(x => [x.id, x]));
   const CAMP = Object.fromEntries(CAMPAIGNS.map(x => [x.id, x]));
@@ -32,9 +35,54 @@
   const PREP_START = num(B.prepStart, 480);
   const OPEN_MIN = num(B.openMinute, 600);
   const CLOSE_MIN = num(B.closeMinute, 1200);
-  const MAX_LOANS = num(B.maxDebtLoans, 4);
-  const LOAN_AMOUNT = num(B.loanAmount, 500);
-  const LOAN_INTEREST = num(B.loanInterest, 0.05);
+  // 打烊前停止接单；20:00 后进入收尾，把已接的单做完再打烊（最多 closeGraceMin 分钟）。
+  const LAST_ORDER_MIN = CLOSE_MIN - Math.max(0, num(B.lastOrderBeforeClose, 10));
+  const CLOSE_GRACE_MIN = Math.max(0, num(B.closeGraceMin, 60));
+  // 顾客耐心：堂食按游戏分钟计，每位顾客在区间内随机；外卖按游戏分钟计的交付窗口。
+  const PATIENCE_CFG = B.patience || {};
+  const WALKIN_PATIENCE = patienceRange(PATIENCE_CFG.walkin, [160, 240]);
+  const VIP_PATIENCE = patienceRange(PATIENCE_CFG.vip, [130, 200]);
+  const DELIVERY_WINDOW = Math.max(10, num(PATIENCE_CFG.deliveryMinutes, 120));
+  // 太晚开门就不营业了：至少留出 10 分钟营业时间。
+  const MIN_OPEN_MINUTES = 10;
+  const DEMAND = B.demand || {};
+  const PRICING = B.pricing || {};
+  const SERVICE_CFG = B.service || {};
+  const REVIEW_CFG = B.review || {};
+  const MAX_PRIORITY = Math.max(1, num(SERVICE_CFG.maxPriority, 2));
+  const MAX_PLAN = Math.max(1, Math.round(num(SERVICE_CFG.maxPlan, 200)));
+  const HANDMADE_BONUS = Math.max(0, num(REVIEW_CFG.handmadeBonus, 2));
+  const HANDMADE_TIP = Math.max(0, num(REVIEW_CFG.handmadeTip, 1));
+  // 日内节奏的兜底：data.js 缺失时也按同样的双峰曲线排单。
+  const DEFAULT_DEMAND_CURVE = [
+    { start: 600, end: 690, label: '早市', weight: 0.6 },
+    { start: 690, end: 810, label: '午市', weight: 1.7 },
+    { start: 810, end: 930, label: '午后', weight: 0.7 },
+    { start: 930, end: 1080, label: '下午茶', weight: 1.3 },
+    { start: 1080, end: 1190, label: '晚市', weight: 0.6 }
+  ];
+  function normalizeDemandCurve(input) {
+    const source = Array.isArray(input) && input.length ? input : DEFAULT_DEMAND_CURVE;
+    const out = source
+      .map(seg => ({
+        start: num(seg && seg.start, 0),
+        end: num(seg && seg.end, 0),
+        weight: Math.max(0, num(seg && seg.weight, 0)),
+        label: String((seg && seg.label) || '')
+      }))
+      .filter(seg => seg.end > seg.start && seg.weight > 0)
+      .sort((a, b) => a.start - b.start);
+    return out.length ? out : DEFAULT_DEMAND_CURVE.map(seg => ({ ...seg }));
+  }
+  const DEMAND_CURVE = normalizeDemandCurve(DEMAND.curve);
+  const DEMAND_VARIANCE = clamp(num(DEMAND.variance, .16), 0, .4);
+  const NOVELTY_DAYS = Math.max(0, num(DEMAND.noveltyDays, 3));
+  const NOVELTY_WEIGHT = Math.max(1, num(DEMAND.noveltyWeightMult, 1.6));
+  const ENV_MAX_LEVEL = 3;
+  // 0 = 不设笔数上限；非 0 时保留旧的可配置上限。
+  const MAX_LOANS = Math.max(0, Math.round(num(B.maxDebtLoans, 0)));
+  const LOAN_AMOUNT = Math.max(1, num(B.loanAmount, 500));
+  const LOAN_INTEREST = Math.max(0, num(B.loanInterest, 0.05));
   const BANK = B.bank || {};
   const BANK_OFFERS = Array.isArray(BANK.offers) ? BANK.offers : [];
   const STAFF_XP = B.staff && B.staff.xp ? B.staff.xp : { maker: 12, packer: 8, rider: 10, prep: 6, manager: 5 };
@@ -56,7 +104,13 @@
 
   function num(v, fallback) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+  function patienceRange(value, fallback) {
+    const lo = Math.max(10, num(Array.isArray(value) ? value[0] : value, fallback[0]));
+    const hi = Math.max(lo, num(Array.isArray(value) ? value[1] : fallback[1], fallback[1]));
+    return [lo, hi];
+  }
   function round(n) { return Math.round(n); }
+  function round2(n) { return Math.round(num(n, 0) * 100) / 100; }
   function now(state) { return state.clock.minute; }
   function isPrepPhase(state) { return state.phase === 'prep'; }
   function isService(state) { return state.phase === 'service'; }
@@ -135,9 +189,12 @@
       day: 1,
       phase: 'prep',
       shopName: (D.INITIAL && D.INITIAL.shopName) || '半糖日常',
+      locationId: (LOCATIONS[0] && LOCATIONS[0].id) || 'alley',
+      chain: { branches: [], max: 2, nextId: 1 },
       cash: START_CASH,
       debt: 0,
       rep: 60,
+      repParts: { taste: 60, speed: 60, service: 60, value: 60 },
       weatherId: (D.INITIAL && D.INITIAL.weatherId) || (WEATHERS[0] && WEATHERS[0].id) || 'sunny',
       eventId: null,
       clock: { minute: PREP_START, paused: false },
@@ -145,6 +202,8 @@
         nodes: [],
         ingredients: starterIngredients(),
         drinks: starterDrinks(),
+        newDrinkDay: {},
+        env: { lighting: 0, seating: 0, plants: 0, music: 0 },
         equipment: { brew: 0, pearl: 0, foam: 0, sealer: 0, fridge: 0, station: 0, bag: 0 }
       },
       batches: [],
@@ -159,19 +218,19 @@
       bank: { loans: [], nextId: 1 },
       orders: [],
       nextOrderId: 1,
-      service: { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0 },
-      closing: { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0 },
+      service: { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0, planStats: null },
+      closing: { wasteChoice: null, wages: 0, wageGross: 0, wageDiscount: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0, bankInterest: 0, branchIncome: 0, branchCost: 0, branchProfit: 0, branchRows: [] },
       stats: {
-        served: 0, lost: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
-        reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0,
-        wasteCups: 0, prepCost: 0, serveCost: 0, wages: 0, platformFees: 0,
+        served: 0, lost: 0, cancelled: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
+        reviews: [], totalWait: 0, byDrink: {}, byDrinkRevenue: {}, deliveries: 0, lateDeliveries: 0,
+        wasteCups: 0, prepCost: 0, serveCost: 0, campaignCost: 0, bankInterest: 0, wages: 0, platformFees: 0,
         orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
         stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
         history: []
       },
       totals: { served: 0, revenue: 0, profit: 0, losses: 0, days: 0 },
       flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
-      settings: { sound: true, motion: true }
+      settings: { sound: true, motion: true, speed: 1 }
     };
     const starter = s.research.drinks.slice();
     s.menu = starter.map(id => {
@@ -216,7 +275,6 @@
       pearlSpeed: Math.max(.45, 1 - lv.pearl * .1),
       foamBonus: lv.foam * 2,
       foamSpeed: Math.max(.45, 1 - lv.foam * .1),
-      teaQuality: lv.brew * 3,
       sealSpeed: 1 + lv.sealer * .15,
       errorReduce: lv.sealer * .05,
       shelfMult: 1 + lv.fridge * .4,
@@ -225,6 +283,153 @@
       deliverySpeed: 1 + lv.bag * .12
     };
   }
+  function envLevel(state, id) {
+    const lv = state.research && state.research.env ? state.research.env[id] : 0;
+    return clamp(num(lv, 0), 0, ENV_MAX_LEVEL);
+  }
+  // 门店环境：灯光/座位/绿植/音乐。等级来自研发节点，直接影响客流、耐心、价格容忍、口碑与出杯效率。
+  function envEffects(state) {
+    const levels = {};
+    for (const def of ENVIRONMENT) levels[def.id] = envLevel(state, def.id);
+    const seating = levels.seating || 0;
+    const plants = levels.plants || 0;
+    const lighting = levels.lighting || 0;
+    const music = levels.music || 0;
+    const score = seating + plants + lighting + music;
+    return {
+      levels,
+      score,
+      demandMult: 1 + seating * .03,
+      patienceMult: 1 + seating * .04,
+      priceTolerance: plants * .03,
+      repGain: lighting * .02,
+      staffSpeed: 1 + music * .02
+    };
+  }
+  // ---------------------------------------------------------------
+  // locations / chain
+  // ---------------------------------------------------------------
+  function locationDef(id) { return LOC[id] || LOCATIONS[0] || null; }
+  function locationOf(state) { return locationDef(state.locationId); }
+  function locationRent(state) {
+    const loc = locationOf(state);
+    return Math.max(1, num(loc && loc.rent, RENT));
+  }
+  function canRelocate(state, locationId) {
+    const loc = locationDef(locationId);
+    if (!loc) return { ok: false, reason: '位置不存在' };
+    if (state.phase !== 'prep') return { ok: false, reason: '只能开店准备时搬迁' };
+    if (state.locationId === loc.id) return { ok: false, reason: '已经在这里' };
+    if (state.day < num(loc.minDay, 1)) return { ok: false, reason: '第 ' + num(loc.minDay, 1) + ' 天才能搬到这里' };
+    if (state.rep < num(loc.minRep, 0)) return { ok: false, reason: '口碑需要达到 ' + num(loc.minRep, 0) };
+    if (state.cash < num(loc.relocateCost, 0)) return { ok: false, reason: '搬迁押金/改造费不足（' + fmtMoney(num(loc.relocateCost, 0)) + '）' };
+    return { ok: true, cost: num(loc.relocateCost, 0) };
+  }
+  function relocationOptions(state) {
+    return LOCATIONS.map(loc => {
+      const check = canRelocate(state, loc.id);
+      return {
+        ...loc,
+        current: state.locationId === loc.id,
+        can: check.ok,
+        reason: check.reason || ''
+      };
+    });
+  }
+  function relocateShop(state, locationId) {
+    const check = canRelocate(state, locationId);
+    if (!check.ok) return check;
+    state.cash -= check.cost;
+    state.locationId = locationId;
+    return { ok: true, location: locationDef(locationId) };
+  }
+
+  function branchManagerCandidates(state) {
+    return ((state.staff && state.staff.roster) || [])
+      .filter(person => person && !person.temporary && staffSkill(person, 'manager') >= 3);
+  }
+  function branchForecast(state, branch) {
+    if (!branch) return null;
+    const loc = locationDef(branch.locationId);
+    const menuCount = clamp(Math.round(num(branch.menuCount, 6)), 1, 30);
+    const managerSkill = clamp(num(branch.manager && branch.manager.skill, 3), 1, 5);
+    const menuFactor = 1 + Math.min(.25, Math.max(0, menuCount - 4) * .03);
+    const managerFactor = .8 + managerSkill * .06;
+    const repFactor = .8 + clamp(num(state.rep, 60) / 100, 0, 1) * .2;
+    const cups = Math.max(1, round((45 + 30 * num(loc && loc.demandMult, 1)) * menuFactor * managerFactor * repFactor));
+    const avgPrice = Math.max(1, num(branch.avgPrice, 20));
+    const revenue = round(cups * avgPrice);
+    const ingredientCost = round(revenue * .32);
+    const staffCount = clamp(Math.round(num(branch.staffCount, loc && loc.branchStaff, 2)), 1, 6);
+    const wages = Math.round(staffCount * num(branch.staffWage, 160) + num(branch.manager && branch.manager.wage, 300));
+    const rent = num(loc && loc.rent, RENT);
+    const cost = ingredientCost + wages + rent;
+    const profit = revenue - cost;
+    return { cups, revenue, ingredientCost, wages, rent, cost, profit };
+  }
+  function canOpenBranch(state, locationId, managerId) {
+    if (state.phase !== 'prep') return { ok: false, reason: '只能开店准备时开分店' };
+    const chain = state.chain || (state.chain = { branches: [], max: 2, nextId: 1 });
+    if (chain.branches.length >= num(chain.max, 2)) return { ok: false, reason: '分店数量已达上限' };
+    const loc = locationDef(locationId);
+    if (!loc) return { ok: false, reason: '位置不存在' };
+    if (loc.id === state.locationId) return { ok: false, reason: '总店已经在这个位置，换一个位置开分店' };
+    if (state.day < num(loc.minDay, 1)) return { ok: false, reason: '第 ' + num(loc.minDay, 1) + ' 天才能在这里开分店' };
+    if (state.rep < num(loc.minRep, 0)) return { ok: false, reason: '口碑需要达到 ' + num(loc.minRep, 0) };
+    const manager = (state.staff.roster || []).find(person => person.id === managerId);
+    if (!manager) return { ok: false, reason: '需要先选一名店长' };
+    if (manager.temporary) return { ok: false, reason: '兼职不能担任分店店长' };
+    if (staffSkill(manager, 'manager') < 3) return { ok: false, reason: '分店店长需要管理熟练度 3 以上' };
+    if (state.cash < num(loc.branchCost, 0)) return { ok: false, reason: '开分店资金不足（' + fmtMoney(num(loc.branchCost, 0)) + '）' };
+    return { ok: true, cost: num(loc.branchCost, 0) };
+  }
+  function openBranch(state, locationId, managerId) {
+    const check = canOpenBranch(state, locationId, managerId);
+    if (!check.ok) return check;
+    const loc = locationDef(locationId);
+    const manager = state.staff.roster.find(person => person.id === managerId);
+    const menu = activeMenu(state);
+    const menuCount = Math.max(1, Math.min(20, menu.length));
+    const avgPrice = menu.length
+      ? menu.reduce((sum, entry) => sum + num(entry.price, 20), 0) / menu.length
+      : 20;
+    const chain = state.chain || (state.chain = { branches: [], max: 2, nextId: 1 });
+    const branch = {
+      id: 'branch' + (chain.nextId++),
+      name: loc.name + '分店',
+      locationId: loc.id,
+      manager: { id: manager.id, name: manager.name, skill: staffSkill(manager, 'manager'), wage: num(manager.wage, 300) },
+      staffCount: loc.branchStaff,
+      staffWage: 160,
+      menuCount,
+      avgPrice: round2(avgPrice),
+      openedDay: state.day,
+      lastProfit: 0
+    };
+    state.cash -= check.cost;
+    state.staff.roster = state.staff.roster.filter(person => person.id !== managerId);
+    chain.branches.push(branch);
+    return { ok: true, branch, cost: check.cost };
+  }
+  function settleBranches(state) {
+    const branches = state.chain && Array.isArray(state.chain.branches) ? state.chain.branches : [];
+    let income = 0;
+    let cost = 0;
+    let profit = 0;
+    const rows = [];
+    for (const branch of branches) {
+      const f = branchForecast(state, branch);
+      if (!f) continue;
+      income += f.revenue;
+      cost += f.cost;
+      profit += f.profit;
+      branch.lastProfit = f.profit;
+      rows.push({ id: branch.id, name: branch.name, profit: f.profit, ...f });
+    }
+    state.cash += profit;
+    return { rows, income, cost, profit };
+  }
+
   function unlockedIngredient(state, id) { return state.research.ingredients.includes(id); }
   function unlockedDrink(state, id) { return state.research.drinks.includes(id); }
   function canBuyResearch(state, nodeId) {
@@ -246,13 +451,24 @@
     const u = n.unlocks || {};
     (u.ingredients || []).forEach(id => { if (!state.research.ingredients.includes(id)) state.research.ingredients.push(id); });
     (u.drinks || []).forEach(id => {
-      if (!state.research.drinks.includes(id)) state.research.drinks.push(id);
+      if (!state.research.drinks.includes(id)) {
+        state.research.drinks.push(id);
+        // 新品上架：记录上架日，用于「新品」客流与点单加成。
+        state.research.newDrinkDay = state.research.newDrinkDay || {};
+        state.research.newDrinkDay[id] = state.day;
+      }
       if (!state.menu.some(m => m.drinkId === id)) {
         const d = drinkDef(id);
         state.menu.push({ drinkId: id, price: d ? d.price : 20, deliveryPrice: (d ? d.price : 20) + 2, active: true });
       }
     });
     (u.flags || []).forEach(f => { state.flags[f] = true; });
+    if (u.env) {
+      state.research.env = state.research.env || {};
+      for (const id of Object.keys(u.env)) {
+        state.research.env[id] = clamp(num(state.research.env[id], 0) + num(u.env[id], 0), 0, ENV_MAX_LEVEL);
+      }
+    }
     if (num(u.staffSlots, 0)) state.staff.max += num(u.staffSlots, 0);
     if (nodeId === 'permit_staff') state.flags.staffHiring = true;
     if (nodeId === 'platform_blue') state.flags.platformBlue = true;
@@ -421,6 +637,10 @@
     for (const id of cupIngredientIds(drinkTarget(d))) c += num(ing(id)?.cost, 0);
     return c;
   }
+  // 单杯总变动成本：配方成本 + 外卖包装。
+  function drinkCost(drinkId, delivery) {
+    return foodCost(drinkId) + (delivery ? num(B.packagingCost, .8) : 0);
+  }
   function isDrinkMakeable(state, drinkId) {
     const d = drinkDef(drinkId);
     if (!d || !unlockedDrink(state, drinkId)) return false;
@@ -468,7 +688,7 @@
     if (prepStationFor(ingredientId) !== station || !STATIONS.includes(station)) return { ok: false, reason: '工位不匹配' };
     const active = state.prepTasks.filter(t => t.station === station).length;
     if (active >= prepSlots(state, station)) return { ok: false, reason: (STATION_NAMES[station] || '工位') + '正在忙' };
-    const cost = num(i.cost, 0) * num(i.yield, 1) * batches;
+    const cost = prepBatchCost(state, ingredientId, batches);
     if (state.cash < cost) return { ok: false, reason: '现金不足，需要 ' + fmtMoney(cost) };
     const eff = equipmentEffects(state);
     let mult = station === 'tea' ? eff.brewSpeed : station === 'pearl' ? eff.pearlSpeed : station === 'foam' ? eff.foamSpeed : 1;
@@ -538,7 +758,7 @@
           id,
           stock: availableServings(state, id),
           station: prepStationFor(id),
-          cost: num(item?.cost, 0) * num(item?.yield, 1) * AUTO_PREP_BATCHES
+          cost: prepBatchCost(state, id, AUTO_PREP_BATCHES)
         };
       })
       .filter(x => x.station && x.stock < AUTO_PREP_BELOW && unlockedIngredient(state, x.id) &&
@@ -564,17 +784,20 @@
       if (task) {
         collectPrepTask(state, task.id);
         s.status = 'working';
-        s.stamina = clamp(s.stamina - 1, 0, 100);
+        drainStamina(state, s, 1);
         addStaffXp(state, s, 'prep', num(STAFF_XP.prep, 6));
       } else if (s.status === 'working') {
         s.status = 'idle';
       }
     }
     // 余料低于阈值时自动补一锅；每名备料工每个 tick 最多发起一单。
-    for (let i = 0; i < cooks.length; i++) {
-      const started = autoStartPrepFor(state);
-      if (!started) break;
-      cooks[i].status = 'working';
+    // 打烊收尾阶段不再开新锅，避免关门后还在花钱备料。
+    if (!(state.phase === 'service' && now(state) >= CLOSE_MIN)) {
+      for (let i = 0; i < cooks.length; i++) {
+        const started = autoStartPrepFor(state);
+        if (!started) break;
+        cooks[i].status = 'working';
+      }
     }
   }
   let batchSeq = 0;
@@ -592,6 +815,158 @@
   }
 
   // ---------------------------------------------------------------
+  // demand shape: uncertainty, daily curve, weather/event taste
+  // ---------------------------------------------------------------
+  function eventModifier(state, key, fallback) {
+    const ev = eventObj(state);
+    const raw = ev && Number.isFinite(Number(ev[key])) ? Number(ev[key]) : num(fallback, 1);
+    return clamp(raw, .5, 2);
+  }
+  function tagBiasMult(state, tag) {
+    let mult = 1;
+    const w = weather(state);
+    for (const bias of (w.tagBias || [])) {
+      if (bias && bias.tag === tag) mult *= num(bias.mult, 1);
+    }
+    const ev = eventObj(state);
+    if (ev && Array.isArray(ev.tagBias)) {
+      for (const bias of ev.tagBias) {
+        if (bias && bias.tag === tag) mult *= num(bias.mult, 1);
+      }
+    }
+    return mult;
+  }
+  // 天气/事件对某款饮品的偏好倍率：按饮品 tags 连乘，最终夹在 0.5–1.6。
+  function drinkAffinity(state, drinkId) {
+    const d = drinkDef(drinkId);
+    if (!d) return 1;
+    let mult = 1;
+    for (const tag of (d.tags || [])) mult *= tagBiasMult(state, tag);
+    return clamp(mult, .5, 1.6);
+  }
+  function demandVariance(state) {
+    const stars = starsForRep(state.rep);
+    const base = DEMAND_VARIANCE;
+    return clamp(base * (1 - (stars - 3) * .05), base * .7, base * 1.2);
+  }
+  function demandRangeOf(value, variance) {
+    const v = Math.max(0, num(value, 0));
+    const x = clamp(num(variance, 0), 0, .6);
+    return {
+      low: Math.max(0, Math.floor(v * (1 - x))),
+      high: Math.max(0, Math.ceil(v * (1 + x)))
+    };
+  }
+  // 备料成本受「原料促销」等事件影响；UI 与 core 都用这个函数，避免两套口径。
+  function prepBatchCost(state, ingredientId, batches) {
+    const item = ing(ingredientId);
+    if (!item) return 0;
+    const n = clamp(num(batches, 1), 1, 3);
+    return round2(num(item.cost, 0) * num(item.yield, 1) * n * eventModifier(state, 'costMult', 1));
+  }
+  // 天气影响冰量：热浪偏多冰，降温/小雨偏少冰/去冰。
+  function weatherIceList(state) {
+    if (state.weatherId === 'heat') return [['none', .05], ['less', .2], ['normal', .45], ['more', .3]];
+    if (state.weatherId === 'cold' || state.weatherId === 'rain') return [['none', .35], ['less', .35], ['normal', .25], ['more', .05]];
+    if (state.weatherId === 'sunny') return [['none', .1], ['less', .3], ['normal', .4], ['more', .2]];
+    return [['none', .15], ['less', .35], ['normal', .35], ['more', .15]];
+  }
+  function currentDemandWindow(state) {
+    const minute = now(state);
+    for (const seg of DEMAND_CURVE) {
+      if (minute >= seg.start && minute < seg.end) return { ...seg };
+    }
+    return null;
+  }
+  // 排单最初是按类型成组生成的（堂食→外卖→团购）。如果直接按时序分配，
+  // 外卖会全部堆到下午。先按各类型内部的相对位置交错，再统一铺到时间轴上。
+  function interleavePlan(plan) {
+    const groups = {};
+    for (const item of plan) {
+      const key = item.type + '|' + (item.platform || '') + '|' + (item.groupbuy ? 'g' : '');
+      (groups[key] = groups[key] || []).push(item);
+    }
+    for (const key of Object.keys(groups)) {
+      const list = groups[key];
+      list.forEach((item, index) => { item._order = (index + .5) / list.length; });
+    }
+    plan.sort((a, b) => a._order - b._order);
+    for (const item of plan) delete item._order;
+    return plan;
+  }
+  // 分层分位采样：第 i 单取 (i+.5)/n 的分位，经「段权重 × 时长」的 CDF 映射到时间。
+  // 这样既保证订单数不变，也保证午市/下午茶自然变密，而不是随机聚成一团。
+  function distributePlanTimes(plan, firstAt, lastAt, curve) {
+    const n = plan ? plan.length : 0;
+    if (!n) return plan;
+    const start = num(firstAt, 600);
+    const end = num(lastAt, 1190);
+    if (n < 4 || end <= start) {
+      for (let i = 0; i < n; i++) {
+        plan[i].at = clamp(round(start + ((i + .5) / n) * (end - start)), start, end);
+      }
+      plan[0].at = start;
+      plan.sort((a, b) => a.at - b.at);
+      return plan;
+    }
+    const segments = [];
+    for (const seg of (curve && curve.length ? curve : DEMAND_CURVE)) {
+      const s = Math.max(start, num(seg.start, start));
+      const e = Math.min(end, num(seg.end, end));
+      const weight = num(seg.weight, 0);
+      if (e > s && weight > 0) segments.push({ start: s, end: e, weight, label: seg.label || '' });
+    }
+    segments.sort((a, b) => a.start - b.start);
+    const total = segments.reduce((sum, seg) => sum + seg.weight * (seg.end - seg.start), 0);
+    if (!segments.length || total <= 0) {
+      for (let i = 0; i < n; i++) {
+        plan[i].at = clamp(round(start + ((i + .5) / n) * (end - start)), start, end);
+      }
+      plan[0].at = start;
+      plan.sort((a, b) => a.at - b.at);
+      return plan;
+    }
+    for (let i = 0; i < n; i++) {
+      const u = (i + .5) / n;
+      let cumulative = 0;
+      let chosen = segments[segments.length - 1];
+      let local = 0;
+      for (const seg of segments) {
+        const fraction = (seg.weight * (seg.end - seg.start)) / total;
+        if (u <= cumulative + fraction || seg === segments[segments.length - 1]) {
+          chosen = seg;
+          local = u - cumulative;
+          break;
+        }
+        cumulative += fraction;
+      }
+      const t = chosen.start + (local * total) / chosen.weight;
+      plan[i].at = clamp(round(t), start, end);
+    }
+    // 开门后第一单尽量立刻到店，别让玩家在“营业中”干等半小时。
+    plan[0].at = start;
+    plan.sort((a, b) => a.at - b.at);
+    return plan;
+  }
+  // 开门时唯一一次需求掷骰；forecast 本身保持纯函数，不消耗 RNG。
+  function rollDayDemand(state, f) {
+    const variance = demandVariance(state);
+    const factor = 1 + (rand(state) * 2 - 1) * variance;
+    const walkins = Math.max(1, round(num(f.walkins, 0) * factor));
+    const walkinOrders = Math.max(0, round(num(f.walkinOrders, 0) * factor));
+    const platformOrders = { blue: 0, yellow: 0 };
+    for (const id of ['blue', 'yellow']) {
+      const platformFactor = 1 + (rand(state) * 2 - 1) * variance * .5;
+      platformOrders[id] = Math.max(0, round(num(f.platformOrders && f.platformOrders[id], 0) * platformFactor));
+    }
+    return {
+      variance, factor, walkins, walkinOrders, platformOrders,
+      deliveryOrders: platformOrders.blue + platformOrders.yellow,
+      groupBuyOrders: 0, total: 0
+    };
+  }
+
+  // ---------------------------------------------------------------
   // forecast / campaigns
   // ---------------------------------------------------------------
   function weather(state) {
@@ -605,7 +980,13 @@
     return wd === 5 || wd === 6;
   }
   function campaignTraffic(state) {
-    return state.campaigns.reduce((s, c) => s + num(c.fixedTraffic, 0) + num(c.traffic, 0), 0);
+    // fixedTraffic 是「堂食客流」，只对 walkin 渠道生效；外卖/团购渠道的
+    // 增量单由 orderBoost 在排单时单独生成，不能顺便给堂食加人。
+    return state.campaigns.reduce((s, c) => {
+      if (!c.remaining) return s;
+      if (c.channel !== 'walkin') return s;
+      return s + num(c.fixedTraffic, 0) + num(c.traffic, 0);
+    }, 0);
   }
   function lateMult(state) {
     if (state.phase !== 'prep' && state.phase !== 'service') return 1;
@@ -629,10 +1010,44 @@
     const vals = menu.map(m => priceAttract(m.price, drinkDef(m.drinkId)?.price || m.price));
     return clamp(vals.reduce((a, b) => a + b, 0) / vals.length, .2, 1.4);
   }
+  function menuBreadthMult(state) {
+    const count = activeMenu(state).length;
+    const free = num(DEMAND.menuBreadthFree, 4);
+    const per = num(DEMAND.menuBreadthPerDrink, .03);
+    const max = num(DEMAND.menuBreadthMax, .25);
+    return 1 + Math.min(max, Math.max(0, count - free) * per);
+  }
+  function noveltyDrinks(state) {
+    const map = state.research && state.research.newDrinkDay;
+    if (!map || !NOVELTY_DAYS) return [];
+    // 只有还在售的新品才享受「新品」加成。
+    const active = new Set(activeMenu(state).map(m => m.drinkId));
+    return Object.keys(map).filter(id => drinkDef(id) && active.has(id) && state.day - num(map[id], 0) < NOVELTY_DAYS);
+  }
+  function noveltyTrafficMult(state) {
+    const per = num(DEMAND.noveltyTrafficPerDrink, .02);
+    const max = num(DEMAND.noveltyTrafficMax, .10);
+    return 1 + Math.min(max, noveltyDrinks(state).length * per);
+  }
   function conversion(state) {
     const stars = starsForRep(state.rep);
     const count = activeMenu(state).length;
-    return clamp(1.15 - .45 * (priceIndex(state) - 1) + (stars - 3) * .04 + Math.min(.08, Math.max(0, count - 4) * .01), .25, 1.2);
+    const free = num(PRICING.conversionMenuFree, 4);
+    const menuBonus = Math.min(num(PRICING.conversionMenuMax, .15), Math.max(0, count - free) * num(PRICING.conversionMenuWeight, .02));
+    // 店面环境（绿植/装饰）提高价格容忍度：贵一点也不会那么掉转化。
+    const rawIndex = priceIndex(state);
+    const tolerance = envEffects(state).priceTolerance + num(locationOf(state) && locationOf(state).priceTolerance, 0);
+    // 发薪日等「预算更高」的事件会让顾客对涨价没那么敏感。
+    const budget = eventModifier(state, 'budgetMult', 1);
+    const index = rawIndex > 1 ? 1 + (rawIndex - 1) * (1 - tolerance) / budget : rawIndex;
+    return clamp(
+      num(PRICING.conversionBase, 1.15) -
+      num(PRICING.conversionPriceWeight, .45) * (index - 1) +
+      (stars - 3) * num(PRICING.conversionStarWeight, .04) +
+      menuBonus,
+      num(PRICING.conversionMin, .25),
+      num(PRICING.conversionMax, 1.35)
+    );
   }
   function baseWalkIns(state) {
     const stars = starsForRep(state.rep);
@@ -640,14 +1055,17 @@
     const eventAdd = ev ? num(ev.demandAdd, 0) : 0;
     const dem = B.demand || {};
     const raw = (num(dem.walkinBase, 12) + state.day * num(dem.walkinPerDay, 1.35) + (stars - 3) * num(dem.starTrafficWeight, 4) + campaignTraffic(state) + eventAdd) *
-      num(weather(state).demandMult, 1) * (isWeekend(state) ? num(dem.weekendMult, 1.15) : 1) * lateMult(state);
+      num(weather(state).demandMult, 1) * (isWeekend(state) ? num(dem.weekendMult, 1.15) : 1) * lateMult(state) *
+      menuBreadthMult(state) * noveltyTrafficMult(state) * envEffects(state).demandMult *
+      num(locationOf(state) && locationOf(state).demandMult, 1);
     return Math.max(4, round(raw));
   }
   function deliveryBase(state, platform) {
     const p = state.platforms[platform];
     if (!p || !p.enabled) return 0;
     const ratingMult = clamp(num(p.rating, 5) / 5, .4, 1.1);
-    return Math.max(0, round((5 + state.day * .7) * ratingMult * menuAttraction(state)));
+    const menu = menuAttraction(state) * menuBreadthMult(state) * noveltyTrafficMult(state);
+    return Math.max(0, round((5 + state.day * .7) * ratingMult * menu * eventModifier(state, 'platformMult', 1)));
   }
   function forecast(state) {
     const walkins = baseWalkIns(state);
@@ -657,22 +1075,99 @@
       blue: deliveryBase(state, 'blue'),
       yellow: deliveryBase(state, 'yellow')
     };
-    const deliveryOrders = platformOrders.blue + platformOrders.yellow;
-    const groupBuyOrders = state.campaigns.reduce((s, c) => {
-      if (!c.remaining) return s;
-      return s + Math.max(0, round(walkins * num(c.orderBoost, .15)));
-    }, 0);
+    const platforms = state.platforms || {};
+    let deliveryCampaignOrders = 0;
+    let groupBuyOrders = 0;
+    for (const campaign of state.campaigns) {
+      if (!campaign.remaining) continue;
+      const extra = Math.min(num(campaign.remaining, 0), Math.max(0, round(walkins * num(campaign.orderBoost, .15))));
+      if (campaign.channel === 'delivery') {
+        // 外卖渠道的活动只有在至少一个平台开着时才会产生订单。
+        if (!(platforms.blue && platforms.blue.enabled) && !(platforms.yellow && platforms.yellow.enabled)) continue;
+        deliveryCampaignOrders += extra;
+      } else {
+        groupBuyOrders += extra;
+      }
+    }
+    // platformOrders 只放平台基础单；活动外卖单由 openShop 的 campaign 循环追加，
+    // 避免 rollDayDemand 在基础单上再乘一次。
+    const deliveryOrders = platformOrders.blue + platformOrders.yellow + deliveryCampaignOrders;
+    const expectedOrders = walkinOrders + deliveryOrders + groupBuyOrders;
+    const novelty = noveltyDrinks(state);
     const byDrink = activeMenu(state).map(m => {
       const d = drinkDef(m.drinkId);
-      const a = priceAttract(m.price, d.price);
-      return { drinkId: m.drinkId, price: m.price, weight: a, cost: foodCost(m.drinkId), margin: m.price - foodCost(m.drinkId) };
+      const boost = novelty.includes(m.drinkId) ? NOVELTY_WEIGHT : 1;
+      const affinity = drinkAffinity(state, m.drinkId);
+      const weight = priceAttract(m.price, d.price) * boost * affinity;
+      return {
+        drinkId: m.drinkId, price: m.price, weight, affinity,
+        cost: foodCost(m.drinkId), margin: m.price - foodCost(m.drinkId)
+      };
     });
+    // 按价格吸引力分摊预计单量，估算平均毛利与毛利率，方便菜单里直接比较研发收益。
+    const weightSum = byDrink.reduce((s, x) => s + x.weight, 0) || 1;
+    byDrink.forEach(item => { item.share = item.weight / weightSum; });
+    const avgMargin = byDrink.reduce((s, x) => s + (x.weight / weightSum) * x.margin, 0);
+    const avgPrice = byDrink.reduce((s, x) => s + (x.weight / weightSum) * x.price, 0);
+    const mix = byDrink.slice()
+      .sort((a, b) => b.share - a.share)
+      .map(item => ({
+        drinkId: item.drinkId,
+        share: item.share,
+        cups: Math.round(expectedOrders * item.share * 10) / 10,
+        affinity: item.affinity
+      }));
+    // 区间只是展示；实际值在 openShop 掷一次，forecast 本身不消耗 RNG。
+    const variance = demandVariance(state);
+    const walkinRange = demandRangeOf(walkinOrders, variance);
+    const deliveryRange = demandRangeOf(deliveryOrders, variance * .5);
+    const demandRange = {
+      low: walkinRange.low + deliveryRange.low + groupBuyOrders,
+      high: walkinRange.high + deliveryRange.high + groupBuyOrders,
+      variance
+    };
     return {
       walkins, conversion: conv, walkinOrders,
-      platformOrders, deliveryOrders, groupBuyOrders,
-      expectedOrders: walkinOrders + deliveryOrders + groupBuyOrders,
-      byDrink, priceIndex: priceIndex(state), stars: starsForRep(state.rep),
-      weather: weather(state), event: eventObj(state)
+      platformOrders, campaignDeliveryOrders: deliveryCampaignOrders,
+      deliveryOrders, groupBuyOrders, expectedOrders,
+      byDrink, mix, demandRange, walkinRange, deliveryRange, orderCap: MAX_PLAN,
+      actual: state.service && state.service.planStats ? state.service.planStats : null,
+      window: currentDemandWindow(state),
+      priceIndex: priceIndex(state), stars: starsForRep(state.rep),
+      weather: weather(state), event: eventObj(state),
+      menuBreadth: menuBreadthMult(state), novelty, noveltyTraffic: noveltyTrafficMult(state),
+      avgMargin: round2(avgMargin), avgPrice: round2(avgPrice),
+      expectedGross: Math.round(expectedOrders * avgMargin), expectedRevenue: Math.round(expectedOrders * avgPrice)
+    };
+  }
+  // 价格对销量的影响：当前价 vs 建议价下的预计日销与日毛利，供菜单直接展示。
+  function priceImpact(state, drinkId) {
+    const d = drinkDef(drinkId);
+    const entry = menuEntry(state, drinkId);
+    if (!d || !entry) return null;
+    const f = forecast(state);
+    const total = f.byDrink.reduce((s, x) => s + x.weight, 0) || 1;
+    const mine = f.byDrink.find(x => x.drinkId === drinkId);
+    if (!mine) return null;
+    const cups = f.expectedOrders * mine.weight / total;
+    // 建议价口径要和当前价一致：新品加成、天气/事件偏好都要算进去。
+    const suggestedWeight = priceAttract(d.price, d.price) *
+      (noveltyDrinks(state).includes(drinkId) ? NOVELTY_WEIGHT : 1) *
+      drinkAffinity(state, drinkId);
+    const suggestedTotal = Math.max(.01, total - mine.weight + suggestedWeight);
+    const suggestedCups = f.expectedOrders * suggestedWeight / suggestedTotal;
+    const ratio = num(entry.price, d.price) / Math.max(1, d.price);
+    const delta = suggestedCups > 0 ? (cups - suggestedCups) / suggestedCups : 0;
+    return {
+      price: num(entry.price, d.price),
+      suggested: d.price,
+      ratio,
+      cups: Math.round(cups * 10) / 10,
+      suggestedCups: Math.round(suggestedCups * 10) / 10,
+      delta,
+      margin: mine.margin,
+      dailyGross: Math.round(cups * mine.margin),
+      position: ratio > 1.25 ? '偏贵' : ratio > 1.05 ? '稍贵' : ratio < .8 ? '很便宜' : ratio < .95 ? '偏便宜' : '适中'
     };
   }
   function setPrice(state, drinkId, patch) {
@@ -719,6 +1214,7 @@
       cost
     };
     state.cash -= cost;
+    state.stats.campaignCost = num(state.stats.campaignCost, 0) + cost;
     state.campaigns.push(c);
     return { ok: true, campaign: c };
   }
@@ -749,18 +1245,20 @@
     const target = drinkTarget(d);
     const unlockedMilks = MILK_IDS.filter(id => unlockedIngredient(state, id));
     const unlockedToppings = INGREDIENTS.filter(i => i.category === 'topping' && unlockedIngredient(state, i.id)).map(i => i.id);
+    // 发薪日/校园庆典等「预算」事件会影响换奶基、加小料的概率。
+    const budget = eventModifier(state, 'budgetMult', 1);
     const custom = {
       size: rand(state) < .58 ? '大杯' : '中杯',
       sugar: pick(state, [0, 3, 5, 7, 10]),
-      ice: pick(state, ['none', 'less', 'normal', 'more']),
+      ice: pickWeighted(state, weatherIceList(state).map(([value, weight]) => ({ value, weight }))),
       milk: target.milk,
       toppings: target.toppings.slice(),
       extraTopping: null
     };
-    if (target.milk && unlockedMilks.length > 1 && rand(state) < .16) {
+    if (target.milk && unlockedMilks.length > 1 && rand(state) < clamp(.16 * budget, .05, .4)) {
       custom.milk = pick(state, unlockedMilks);
     }
-    if (rand(state) < .20 && target.toppings.length < 2) {
+    if (rand(state) < clamp(.20 * budget, .05, .5) && target.toppings.length < 2) {
       const pool = unlockedToppings.filter(t => !target.toppings.includes(t));
       if (pool.length) custom.extraTopping = pick(state, pool);
     }
@@ -779,13 +1277,14 @@
     if (!d) return null;
     const target = targetForDrink(spec.drinkId, spec.custom);
     if (spec.custom && spec.custom.extraTopping) target.extraTopping = spec.custom.extraTopping;
-    // Stock can run dry between planning and arrival. That customer cannot
-    // order this drink and counts as a stock-out loss at day close.
-    if (!canConsumeCup(state, target).ok) {
-      recordStockout(state, spec.drinkId, spec.type);
-      return null;
-    }
+    // Customers order whether or not the ingredient is in stock right now: a
+    // missing prep can still be started while they wait, and they only leave
+    // when their patience (or delivery deadline) runs out.
     const type = spec.type === 'delivery' ? 'delivery' : 'walkin';
+    // 每位顾客的耐心在区间内随机，座位/动线再整体拉长。
+    const [pLo, pHi] = spec.vip ? VIP_PATIENCE : WALKIN_PATIENCE;
+    const basePatience = pLo + rand(state) * (pHi - pLo);
+    const patience = type === 'walkin' ? Math.round(basePatience * envEffects(state).patienceMult) : 0;
     const order = {
       id: 'o' + (state.nextOrderId++),
       type,
@@ -797,9 +1296,9 @@
       platform: type === 'delivery' ? spec.platform : null,
       status: 'queued',
       customer: customerFor(state, spec.vip),
-      patience: type === 'walkin' ? (spec.vip ? 72 : 90) : 0,
-      patienceMax: type === 'walkin' ? (spec.vip ? 72 : 90) : 0,
-      deadline: type === 'delivery' ? now(state) + 90 : null,
+      patience,
+      patienceMax: patience,
+      deadline: type === 'delivery' ? now(state) + DELIVERY_WINDOW : null,
       createdAt: now(state),
       createdAtReal: 0,
       staffId: null,
@@ -816,7 +1315,8 @@
       riderMode: null,
       riderFallback: false,
       late: false,
-      packed: false
+      packed: false,
+      priority: false
     };
     state.orders.push(order);
     state.stats.orders++;
@@ -825,6 +1325,9 @@
     if (spec.groupbuy) state.stats.campaignOrders++;
     return order;
   }
+  // A customer leaves without the drink they ordered. loseOrder() already
+  // counted the lost visit; this only records the stock-out subset, i.e. the
+  // drink still could not be made when the customer gave up.
   function recordStockout(state, drinkId, type) {
     const d = drinkDef(drinkId);
     if (!d) return;
@@ -836,16 +1339,19 @@
     state.stats.stockoutRevenue = num(state.stats.stockoutRevenue, 0) + price;
     state.stats.stockoutByDrink = state.stats.stockoutByDrink || {};
     state.stats.stockoutByDrink[drinkId] = num(state.stats.stockoutByDrink[drinkId], 0) + 1;
-    // A customer who wanted this drink leaves; count the lost visit once.
-    state.stats.lost = num(state.stats.lost, 0) + 1;
   }
   function chooseDrink(state, type) {
     const menu = activeMenu(state);
     if (!menu.length) return null;
+    const novelty = noveltyDrinks(state);
     const entries = menu.map(m => {
       const d = drinkDef(m.drinkId);
       const price = type === 'delivery' ? m.deliveryPrice : m.price;
-      return { value: m, weight: priceAttract(price, d ? d.price : price) };
+      const boost = novelty.includes(m.drinkId) ? NOVELTY_WEIGHT : 1;
+      return {
+        value: m,
+        weight: priceAttract(price, d ? d.price : price) * boost * drinkAffinity(state, m.drinkId)
+      };
     });
     return pickWeighted(state, entries);
   }
@@ -853,24 +1359,13 @@
     const entry = chooseDrink(state, type);
     if (!entry) return null;
     const d = drinkDef(entry.drinkId);
-    if (!isDrinkMakeable(state, entry.drinkId)) {
-      recordStockout(state, entry.drinkId, type);
-      return null;
-    }
     const custom = customizationFor(state, d, type);
-    const target = targetForDrink(entry.drinkId, custom);
-    if (!canConsumeCup(state, target).ok) {
-      recordStockout(state, entry.drinkId, type);
-      return null;
-    }
-    const total = state.service.plan.length || 1;
-    const at = OPEN_MIN + 5 + Math.floor(rand(state) * 555);
     return {
       type, platform: platform || null, campaignId: campaign ? campaign.id : null,
       groupbuy: !!campaign,
       drinkId: entry.drinkId, custom,
       price: orderPrice(state, entry.drinkId, type, custom, campaign),
-      at: clamp(at, OPEN_MIN, CLOSE_MIN - 10),
+      at: 0,
       vip: rand(state) < .14
     };
   }
@@ -880,9 +1375,11 @@
     if (!activeMenu(state).some(m => isDrinkMakeable(state, m.drinkId))) return { ok: false, reason: '至少需要一款能做出来的饮品（先备料）' };
     const f = forecast(state);
     const openAt = Math.max(OPEN_MIN, now(state));
-    if (openAt >= CLOSE_MIN) return { ok: false, reason: '已经错过今天的营业时间' };
+    // 最后点单时间前至少留 10 分钟营业，否则今天不开了。
+    if (openAt >= LAST_ORDER_MIN - MIN_OPEN_MINUTES) return { ok: false, reason: '已经错过今天的营业时间' };
+    // 今天真正来多少客人，只在开门时掷一次；预测只给区间。
+    const actual = rollDayDemand(state, f);
     const plan = [];
-    const MAX_PLAN = 60;
     const add = (type, campaign, platform) => {
       if (plan.length >= MAX_PLAN) return false;
       const item = makePlanItem(state, type, campaign, platform);
@@ -890,16 +1387,16 @@
       return !!item;
     };
     // Regular walk-ins.
-    for (let i = 0; i < Math.min(f.walkinOrders, MAX_PLAN); i++) add('walkin', null, null);
+    for (let i = 0; i < Math.min(actual.walkinOrders, MAX_PLAN); i++) add('walkin', null, null);
     // Platform delivery orders, one platform at a time in proportion to demand.
     const platformPool = [];
-    if (state.platforms.blue.enabled) for (let i = 0; i < f.platformOrders.blue; i++) platformPool.push('blue');
-    if (state.platforms.yellow.enabled) for (let i = 0; i < f.platformOrders.yellow; i++) platformPool.push('yellow');
+    if (state.platforms.blue.enabled) for (let i = 0; i < Math.min(actual.platformOrders.blue, MAX_PLAN); i++) platformPool.push('blue');
+    if (state.platforms.yellow.enabled) for (let i = 0; i < Math.min(actual.platformOrders.yellow, MAX_PLAN); i++) platformPool.push('yellow');
     for (const platform of platformPool) add('delivery', null, platform);
     // Campaign orders are additional traffic, not just a discount on base orders.
     for (const campaign of state.campaigns) {
       if (!campaign.remaining) continue;
-      let n = Math.min(campaign.remaining, Math.max(0, round(f.walkins * num(campaign.orderBoost, .15))));
+      let n = Math.min(campaign.remaining, Math.max(0, round(actual.walkins * num(campaign.orderBoost, .15))));
       const channel = campaign.channel === 'delivery' ? 'delivery' : 'walkin';
       if (channel === 'delivery' && !state.platforms.blue.enabled && !state.platforms.yellow.enabled) n = 0;
       for (let i = 0; i < n; i++) {
@@ -908,29 +1405,41 @@
         const platform = channel === 'delivery'
           ? (state.platforms.blue.enabled ? 'blue' : 'yellow')
           : null;
-        if (add(channel, campaign, platform)) campaign.remaining--;
+        if (add(channel, campaign, platform)) {
+          campaign.remaining--;
+          actual.groupBuyOrders++;
+        }
       }
     }
-    plan.sort((a, b) => a.at - b.at);
-    // Spread orders evenly from just after opening so the shop feels alive
-    // immediately, rather than waiting on a random first arrival.
-    const span = Math.max(1, CLOSE_MIN - OPEN_MIN - 15);
-    plan.forEach((item, i) => {
-      item.at = OPEN_MIN + 5 + Math.round((i / Math.max(1, plan.length)) * span);
-    });
-    state.service = { started: true, paused: false, elapsed: 0, plan, planIndex: 0 };
+    // 晚开门时也从“开门后”开始排，避免把一整天的单一次性刷出来。
+    // 订单按日内曲线分布：午市、下午茶自然变密，而不是均匀铺满。
+    const firstAt = Math.max(OPEN_MIN + 5, round(openAt) + 5);
+    interleavePlan(plan);
+    distributePlanTimes(plan, firstAt, LAST_ORDER_MIN, DEMAND_CURVE);
+    // 以最终 plan 为准回填实际计数，MAX_PLAN 截断时数字仍然自洽。
+    actual.platformOrders = {
+      blue: plan.filter(p => p.type === 'delivery' && p.platform === 'blue').length,
+      yellow: plan.filter(p => p.type === 'delivery' && p.platform === 'yellow').length
+    };
+    actual.deliveryOrders = plan.filter(p => p.type === 'delivery').length;
+    actual.groupBuyOrders = plan.filter(p => p.groupbuy).length;
+    actual.walkinOrders = plan.filter(p => p.type !== 'delivery' && !p.groupbuy).length;
+    actual.walkins = plan.length;
+    actual.total = plan.length;
+    state.service = { started: true, paused: false, elapsed: 0, plan, planIndex: 0, planStats: actual };
     state.phase = 'service';
     // Do not rewind the clock: opening late shortens the shift and the
     // forecast has already applied the missed-lunch-rush penalty.
     state.clock.minute = openAt;
     state.clock.paused = false;
     state.stats.dayOrdersTarget = plan.length;
-    return { ok: true, plan, forecast: f };
+    return { ok: true, plan, forecast: f, actual };
   }
   function spawnPlanOrders(state) {
     const svc = state.service;
     if (!svc || !svc.plan) return;
     const t = now(state);
+    if (t > LAST_ORDER_MIN) return; // 最后点单时间已过，不再接新客
     while (svc.planIndex < svc.plan.length && svc.plan[svc.planIndex].at <= t) {
       const spec = svc.plan[svc.planIndex++];
       newOrder(state, spec);
@@ -943,7 +1452,7 @@
   function waitedRatio(state, order) {
     if (order.type === 'walkin') return clamp(1 - order.patience / Math.max(1, order.patienceMax), 0, 1);
     if (!order.deadline) return 0;
-    return clamp(1 - (order.deadline - now(state)) / 90, 0, 1);
+    return clamp(1 - (order.deadline - now(state)) / Math.max(1, DELIVERY_WINDOW), 0, 1);
   }
   function scoreCup(state, order, cup) {
     const t = order.targetCup;
@@ -972,20 +1481,41 @@
     const quality = num(order.quality, 100) / 100 * 10;
     const sequenceOk = sequenceMatches(t, c.sequence);
     const sequenceScore = sequenceOk ? 2 : 0;
-    const score = clamp(coreScore + sizeScore + sugarScore + iceScore + waitScore + quality + sequenceScore - (extraWrong ? 2 : 0), 0, 100);
-    let rating = clamp(1 + 4 * score / 100, 1, 5);
     const coreWrong = coreMatches < checks.length;
+    // 玩家亲手做的正确杯有「手作」加成；员工杯、错误杯、乱加料杯没有。
+    const madeByPlayer = order.madeBy === 'player';
+    const handmade = madeByPlayer && !coreWrong && !extraWrong ? HANDMADE_BONUS : 0;
+    const score = clamp(coreScore + sizeScore + sugarScore + iceScore + waitScore + quality + sequenceScore + handmade - (extraWrong ? 2 : 0), 0, 100);
+    let rating = clamp(1 + 4 * score / 100, 1, 5);
     if (coreWrong) rating = Math.min(3.5, rating);
     else if (score >= 92) rating = Math.max(rating, 4.7);
-    const tips = order.type === 'walkin'
-      ? (coreWrong ? 0 : rating >= 4.5 ? (order.customer.vip ? 6 : 3) : rating >= 3.5 ? (order.customer.vip ? 4 : 2) : rating >= 2.5 ? 1 : 0)
-      : 0;
+    let tips = 0;
+    if (order.type === 'walkin' && !coreWrong) {
+      if (rating >= 4.5) tips = order.customer.vip ? 6 : 3;
+      else if (rating >= 3.5) tips = order.customer.vip ? 4 : 2;
+      else if (rating >= 2.5) tips = 1;
+    }
+    const handmadeTip = madeByPlayer && !coreWrong && !extraWrong && order.type === 'walkin' ? HANDMADE_TIP : 0;
+    tips += handmadeTip;
     let text;
     if (rating >= 4.6) text = pick(state, ['太好喝了，明天还来。', '这杯的比例刚刚好。', '茶香很干净，珍珠也刚好。', '下次还点这家。']);
     else if (rating >= 3.6) text = pick(state, ['还不错，下次少冰一点。', '味道没问题，就是有点慢。', '正常发挥，包装再稳一点就好了。']);
     else if (rating >= 2.6) text = '和我想的不太一样，不过也能喝。';
     else text = coreWrong ? '这不是我点的那杯……' : '等太久了。';
-    return { score: round(score), rating: round(rating * 10) / 10, tips, coreWrong, reasons, text, waitScore: round(waitScore), qualityScore: round(quality), sequenceOk, sequenceScore };
+    return {
+      score: round(score), rating: round(rating * 10) / 10, tips, handmade, handmadeTip,
+      coreWrong, reasons, text, waitScore: round(waitScore), qualityScore: round(quality),
+      sequenceOk, sequenceScore
+    };
+  }
+  // 口碑细项：口味/速度/服务/性价比，按每单缓慢滑动，方便看出问题出在哪一项。
+  function updateRepParts(state, scores) {
+    const cur = state.repParts || (state.repParts = { taste: 60, speed: 60, service: 60, value: 60 });
+    for (const k of ['taste', 'speed', 'service', 'value']) {
+      const target = clamp(num(scores[k], 60), 0, 100);
+      cur[k] = clamp(num(cur[k], 60) * .9 + target * .1, 0, 100);
+    }
+    return cur;
   }
   function reviewOrder(state, order) {
     const cup = order.cup;
@@ -993,7 +1523,24 @@
     order.review = r;
     order.status = 'done';
     order.reviewAt = now(state);
-    state.rep = clamp(state.rep * .92 + (r.rating / 5) * 100 * .08, 0, 100);
+    // 店长在岗时，差评对口碑的拉动按比例减弱；店面灯光让好评更容易积累；
+    // 探店博主等事件让当天好评的口碑收益更高。
+    const repMult = r.rating >= 3.5 ? eventModifier(state, 'repMult', 1) : 1;
+    const weight = r.rating < 3.5
+      ? .08 * (1 - managerEffects(state).repShield)
+      : .08 * (1 + envEffects(state).repGain) * repMult;
+    state.rep = clamp(state.rep * (1 - weight) + (r.rating / 5) * 100 * weight, 0, 100);
+    const d = order.drinkId ? drinkDef(order.drinkId) : null;
+    const suggested = d ? num(d.price, order.price) : num(order.price, 0);
+    const priceRatio = num(order.price, suggested) / Math.max(1, suggested);
+    const parts = {
+      taste: clamp(100 - asArray(r.reasons).length * 18 + (num(order.quality, 100) - 60) * .12, 0, 100),
+      speed: clamp(100 * (1 - waitedRatio(state, order)), 0, 100),
+      service: clamp(100 - asArray(order.errors).length * 12 - (r.sequenceOk ? 0 : 6), 0, 100),
+      value: clamp(60 + (r.rating - 3) * 15 + (1 - priceRatio) * 40, 0, 100)
+    };
+    r.parts = parts;
+    updateRepParts(state, parts);
     state.stats.served++;
     state.stats.revenue += order.price;
     if (order.type === 'delivery') {
@@ -1009,21 +1556,73 @@
     state.stats.reviews.unshift({ day: state.day, drinkId: order.drinkId, rating: r.rating, text: r.text, at: now(state) });
     state.stats.reviews = state.stats.reviews.slice(0, 40);
     state.cash += order.price + r.tips;
+    // 活动订单的平台/渠道费（外卖满减、团购套餐等）在成交时扣除。
+    const campaign = order.campaignId ? state.campaigns.find(c => c.id === order.campaignId) : null;
+    const campaignFee = campaign ? Math.max(0, num(campaign.platformFee, 0)) : 0;
+    if (campaignFee) {
+      state.cash -= campaignFee;
+      state.stats.platformFees = num(state.stats.platformFees, 0) + campaignFee;
+    }
+    if (order.drinkId) {
+      state.stats.byDrinkRevenue = state.stats.byDrinkRevenue || {};
+      state.stats.byDrinkRevenue[order.drinkId] = num(state.stats.byDrinkRevenue[order.drinkId], 0) + num(order.price, 0);
+    }
     if (state.stats.history.length < 80) state.stats.history.push({ day: state.day, orderId: order.id, drinkId: order.drinkId, rating: r.rating, price: order.price, type: order.type });
     return r;
   }
   function loseOrder(state, order, reason) {
     if (order.status === 'lost' || order.status === 'done') return;
+    const cancelled = reason === 'cancelled';
     order.status = 'lost';
     order.lostReason = reason || 'patience';
     state.stats.lost++;
+    // The customer left without a drink that still cannot be made: this visit
+    // is a stock-out loss, whatever ended the wait. A deliberate cancel still
+    // shows as "cancelled" in the order list, but counts toward stock-out stats.
+    if (!order.cup && !canConsumeCup(state, order.targetCup).ok) {
+      if (reason !== 'closed' && !cancelled) order.lostReason = 'stockout';
+      recordStockout(state, order.drinkId, order.type);
+    }
+    const shield = managerEffects(state).repShield;
     if (order.type === 'delivery' && order.platform && state.platforms[order.platform]) {
       const p = state.platforms[order.platform];
-      p.rating = clamp(num(p.rating, 5) - .2, 1, 5);
-      state.stats.lateDeliveries++;
+      p.rating = clamp(num(p.rating, 5) - (cancelled ? .1 : .2) * (1 - shield), 1, 5);
+      if (!cancelled) state.stats.lateDeliveries++;
     }
-    state.rep = clamp(state.rep - (reason === 'closed' ? 1 : 3), 0, 100);
-    state.stats.reviews.unshift({ day: state.day, drinkId: order.drinkId, rating: 1, text: reason === 'closed' ? '打烊了还没拿到。' : '等太久，走了。', at: now(state) });
+    // 退单是玩家主动止损，惩罚比自然流失轻，但不能低于打烊损失。
+    const repLoss = reason === 'closed' ? 1 : cancelled ? 1.5 : 3;
+    state.rep = clamp(state.rep - repLoss * (1 - shield), 0, 100);
+    // 流失主要拉低「速度」和「服务」两项细评。
+    const cur = state.repParts || (state.repParts = { taste: 60, speed: 60, service: 60, value: 60 });
+    cur.speed = clamp(num(cur.speed, 60) - (cancelled ? 2 : 6), 0, 100);
+    cur.service = clamp(num(cur.service, 60) - (cancelled ? 2 : 4), 0, 100);
+    const text = reason === 'closed' ? '打烊了还没拿到。'
+      : cancelled ? '客人没等到，退单了。'
+      : reason === 'late' ? '外卖超时，客人退了。'
+      : order.lostReason === 'stockout' ? '点了杯没有的，等到最后也没喝上。'
+      : '等太久，走了。';
+    state.stats.reviews.unshift({ day: state.day, drinkId: order.drinkId, rating: 1, text, at: now(state) });
+  }
+  // 营业中给排队单加急：员工选单时先做加急单；同时最多 MAX_PRIORITY 单。
+  function setOrderPriority(state, orderId, on) {
+    const order = state.orders.find(o => o.id === orderId);
+    if (!order) return { ok: false, reason: '订单不存在' };
+    if (on) {
+      if (order.status !== 'queued') return { ok: false, reason: '只能加急排队中的订单' };
+      const pinned = state.orders.filter(o => o.id !== orderId && o.priority && o.status !== 'done' && o.status !== 'lost').length;
+      if (pinned >= MAX_PRIORITY) return { ok: false, reason: '最多同时加急 ' + MAX_PRIORITY + ' 单' };
+    }
+    order.priority = !!on;
+    return { ok: true, order };
+  }
+  // 缺料/等不及时可以主动退单，腾出队列；损失比自然流失轻，但仍记流失与缺料。
+  function cancelOrder(state, orderId) {
+    const order = state.orders.find(o => o.id === orderId);
+    if (!order) return { ok: false, reason: '订单不存在' };
+    if (order.status !== 'queued') return { ok: false, reason: '已经开做了，不能退单' };
+    loseOrder(state, order, 'cancelled');
+    state.stats.cancelled = num(state.stats.cancelled, 0) + 1;
+    return { ok: true, order };
   }
 
   // ---------------------------------------------------------------
@@ -1093,12 +1692,18 @@
       const name = namePool.length ? namePool.splice(randInt(state, 0, namePool.length - 1), 1)[0] : '店员' + (i + 1);
       const skills = {};
       for (const id of STAFF_STATIONS) skills[id] = 1;
+      // 主岗熟练度 3–5，第二擅长岗位 2–4，其他岗位 1–2：不是全能，但也不是同质化。
       const primarySkill = randInt(state, 3, 5);
       skills[role.id] = primarySkill;
       const second = pick(state, STAFF_STATIONS.filter(id => id !== role.id));
-      skills[second] = Math.max(skills[second], randInt(state, 2, 4));
+      const secondSkill = randInt(state, 2, 4);
+      skills[second] = Math.max(skills[second], secondSkill);
+      for (const id of STAFF_STATIONS) {
+        if (id !== role.id && id !== second) skills[id] = randInt(state, 1, 2);
+      }
+      // 工资与能力挂钩：主岗每高 1 级约 +22 元，第二岗每高 1 级约 +10 元，再带一点随机溢价。
       const base = num(role.baseWage, 150);
-      const wage = Math.max(90, base + randInt(state, -20, 50));
+      const wage = Math.max(90, Math.round(base + (primarySkill - 3) * 22 + (secondSkill - 3) * 10 + randInt(state, -15, 20)));
       return {
         id: 'cand' + state.day + '_' + round + '_' + i,
         name,
@@ -1266,8 +1871,14 @@
     return 1;
   }
   function payWages(state) {
-    const wages = state.staff.roster.reduce((s, x) => s + num(x.wage, 0), 0);
+    const gross = state.staff.roster.reduce((s, x) => s + num(x.wage, 0), 0);
+    // 店长在岗时替店里谈下工资折扣（按管理熟练度）。
+    const discount = Math.round(gross * managerEffects(state).wageDiscount);
+    const wages = Math.max(0, gross - discount);
+    state.closing = state.closing || {};
     state.closing.wages = wages;
+    state.closing.wageGross = gross;
+    state.closing.wageDiscount = discount;
     state.stats.wages = wages;
     return wages;
   }
@@ -1330,12 +1941,14 @@
     if (state.cash < total) return { ok: false, reason: '现金不足，无法还清这笔贷款' };
     state.cash -= total;
     state.debt = Math.max(0, state.debt - total);
+    state.stats.bankInterest = num(state.stats.bankInterest, 0) + Math.max(0, total - num(loan.amount, total));
     state.bank.loans = bankLoans(state).filter(x => x.id !== loanId);
     return { ok: true, repaid: total };
   }
   function settleBankLoans(state) {
     let repaid = 0;
     let overdue = 0;
+    let interest = 0;
     const overduePenalty = Math.max(0, num(BANK.overduePenalty, .03));
     const addDays = Math.max(1, num(BANK.overdueDays, 3));
     const remaining = [];
@@ -1346,6 +1959,8 @@
         state.cash -= total;
         state.debt = Math.max(0, state.debt - total);
         repaid += total;
+        // 本金之外的差额就是这笔贷款实际支付的利息。
+        interest += Math.max(0, total - Math.max(0, num(loan.amount, total)));
       } else {
         const extra = Math.max(1, Math.round(total * overduePenalty));
         loan.total = total + extra;
@@ -1358,7 +1973,7 @@
       }
     }
     state.bank.loans = remaining;
-    return { repaid: Math.round(repaid * 100) / 100, overdue };
+    return { repaid: Math.round(repaid * 100) / 100, overdue, interest: Math.round(interest * 100) / 100 };
   }
   function makeComplexity(target) {
     let n = 0;
@@ -1370,20 +1985,65 @@
     if (target.syrup) n++;
     return clamp(.82 + n * .07, .82, 1.3);
   }
+  // 单杯工作量：不同配料的工序不同（水果/奶盖最费时间，茶底/奶基次之，大杯与加料再加时）。
+  function cupWorkload(target) {
+    const t = target || {};
+    let w = 1.1;
+    if (t.tea) w += 1.5;
+    if (t.milk) w += 1.0;
+    if (t.foam) w += 2.0;
+    if (t.fruit) w += 2.6;
+    w += asArray(t.toppings).length * 1.0;
+    if (asArray(t.syrup).length) w += .7;
+    if (t.size === '大杯') w += .5;
+    return w;
+  }
   function makeSeconds(state, order, staff) {
     const eff = equipmentEffects(state);
     const skill = staffSkill(staff, 'maker');
-    return Math.max(2.2, 26 / skill * makeComplexity(order.targetCup) / eff.sealSpeed);
+    const stamina = num(staff && staff.stamina, 100);
+    // 疲劳：体力低时明显变慢，接近虚脱时更慢。
+    const fatigue = stamina < 20 ? 1.3 : stamina < 40 ? 1.15 : 1;
+    const skillFactor = .55 + skill * .09; // 1 级 0.64 → 5 级 1.0
+    const envSpeed = envEffects(state).staffSpeed;
+    return Math.max(2.2, cupWorkload(order.targetCup) * 1.35 / skillFactor / eff.sealSpeed / envSpeed * fatigue);
   }
-  function managerBonus(state) {
-    return state.staff.roster
+  // 店长（管理岗）：管理熟练度每升 1 级，各项加成线性增加；不在管理岗就不生效。
+  function managerSkill(state) {
+    return (state.staff && Array.isArray(state.staff.roster) ? state.staff.roster : [])
       .filter(s => staffOn(s, 'manager'))
-      .reduce((best, s) => Math.max(best, staffSkill(s, 'manager') / 5), 0);
+      .reduce((best, s) => Math.max(best, staffSkill(s, 'manager')), 0);
+  }
+  function managerEffects(state) {
+    const skill = managerSkill(state);
+    return {
+      skill,
+      errorCut: skill * .008,        // 员工出错率 −0.8 个百分点/级（最高 −4）
+      staminaDrain: skill * .08,     // 员工体力消耗 −8%/级（最高 −40%）
+      staminaRecover: skill * .08,   // 员工体力恢复 +8%/级（最高 +40%）
+      wageDiscount: skill * .02,     // 日结工资 −2%/级（最高 −10%）
+      wasteDiscount: skill * .02,    // 废料处理费 −2%/级（最高 −10%）
+      repShield: skill * .10,        // 口碑差评冲击 −10%/级（最高 −50%）
+      platformRecover: skill * .01   // 成功配送后平台评分向 5 分恢复 +1 个百分点/级
+    };
+  }
+  function drainStamina(state, staff, amount) {
+    if (!staff) return;
+    const mult = 1 - managerEffects(state).staminaDrain;
+    staff.stamina = clamp(staff.stamina - Math.max(0, num(amount, 0)) * mult, 0, 100);
+  }
+  function recoverStamina(state, staff, amount) {
+    if (!staff) return;
+    const mult = 1 + managerEffects(state).staminaRecover;
+    staff.stamina = clamp(staff.stamina + Math.max(0, num(amount, 0)) * mult, 0, 100);
   }
   function applyStaffErrors(state, order, staff) {
     const eff = equipmentEffects(state);
     const accuracy = staffSkill(staff, 'maker');
-    const chance = clamp(.20 - accuracy * .035 - eff.errorReduce - managerBonus(state) * .04, .01, .2);
+    // 疲劳会放大出错率：体力低于 40 / 20 时逐渐明显。
+    const stamina = num(staff && staff.stamina, 100);
+    const fatigue = stamina < 20 ? .03 : stamina < 40 ? .015 : 0;
+    const chance = clamp(.20 - accuracy * .035 - eff.errorReduce - managerEffects(state).errorCut + fatigue, .01, .2);
     const cup = cupFromTarget(order.targetCup);
     const errors = [];
     if (rand(state) < chance) {
@@ -1443,8 +2103,9 @@
     order.staffId = null;
     staff.status = 'idle';
     addStaffXp(state, staff, 'maker', num(STAFF_XP.maker, 12));
-    staff.stamina = clamp(staff.stamina - 2, 0, 100);
-    if (staff.stamina <= 0) staff.status = 'break';
+    // 体力消耗与这一杯的工序量挂钩：复杂饮品更累。
+    drainStamina(state, staff, 1.1 + cupWorkload(order.targetCup) * .12);
+    if (staff.stamina <= 8) staff.status = 'break';
     state.cash -= serveExtrasCost(state, made.cup, order.type === 'delivery');
     state.stats.serveCost += serveExtrasCost(state, made.cup, order.type === 'delivery');
     if (order.type === 'delivery') {
@@ -1461,15 +2122,16 @@
   function tickStaff(state, dt) {
     for (const s of state.staff.roster) {
       if (s.status === 'break') {
-        s.stamina = clamp(s.stamina + dt * 4, 0, 100);
-        if (s.stamina >= 35) s.status = 'idle';
+        recoverStamina(state, s, dt * 5);
+        if (s.stamina >= 45) s.status = 'idle';
         continue;
       }
-      if (s.status !== 'working') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
+      if (s.status !== 'working') recoverStamina(state, s, dt * .6);
       if (!staffOn(s, 'maker') || s.status === 'break') continue;
       let current = state.orders.find(o => o.staffId === s.id && o.status === 'making');
       if (!current) {
-        const queued = state.orders.filter(o => o.status === 'queued').sort((a, b) => a.createdAt - b.createdAt);
+        const queued = state.orders.filter(o => o.status === 'queued')
+          .sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || num(a.createdAt, 0) - num(b.createdAt, 0));
         for (const o of queued) {
           if (startStaffOrder(state, s, o)) { current = o; break; }
         }
@@ -1494,13 +2156,14 @@
     for (const o of state.orders) {
       if (o.status === 'queued' || o.status === 'making') {
         if (o.type === 'walkin') {
-          o.patience -= dt;
+          // 耐心是游戏分钟；真实秒 tick 要乘时间倍率。
+          o.patience -= dt * GMPS;
           if (o.patience <= 0) loseOrder(state, o, 'patience');
         }
       }
       if (o.type === 'delivery' && o.deadline && now(state) > o.deadline && ['queued', 'making', 'packing', 'ready', 'delivering'].includes(o.status)) {
         o.late = true;
-        if (o.status === 'queued' && o.patience <= 0) loseOrder(state, o, 'patience');
+        if (o.status === 'queued' && o.patience <= 0) loseOrder(state, o, 'late');
       }
       if (o.status === 'packing') {
         o.packRemaining -= dt;
@@ -1543,7 +2206,8 @@
       order.riderMode = 'platform';
       order.riderName = '平台骑手';
       order.riderFallback = mode === 'self';
-      order.deliveryRemaining = 24 + rand(state) * 12;
+      // 平台骑手：约 20–32 游戏分钟（10–16 真实秒）。
+      order.deliveryRemaining = 10 + rand(state) * 6;
     }
   }
   function completeDelivery(state, order) {
@@ -1563,12 +2227,14 @@
       let r = num(p.rating, 5);
       if (order.late) r -= .22;
       if (order.errors.length) r -= .15;
-      p.rating = clamp(r * .9 + 5 * .1, 1, 5);
+      // 店长在岗时，平台评分每次成功配送向 5 分恢复得更多一点。
+      const recover = clamp(.1 + managerEffects(state).platformRecover, .1, .25);
+      p.rating = clamp(r * (1 - recover) + 5 * recover, 1, 5);
     }
     const rider = state.staff.roster.find(s => s.id === order.riderId);
     if (rider) {
       rider.status = 'idle';
-      rider.stamina = clamp(rider.stamina - 1, 0, 100);
+      drainStamina(state, rider, 1);
       addStaffXp(state, rider, 'rider', num(STAFF_XP.rider, 10));
     }
     reviewOrder(state, order);
@@ -1640,21 +2306,31 @@
     state.closing = {
       wasteChoice: null,
       wages,
-      rent: RENT,
+      wageGross: num(state.closing.wageGross, wages),
+      wageDiscount: num(state.closing.wageDiscount, 0),
+      rent: locationRent(state),
       wasteCost: 0,
       leftovers: remaining,
       loans: 0,
       bankRepaid: 0,
+      bankInterest: 0,
       bankOverdue: 0,
+      branchIncome: 0,
+      branchCost: 0,
+      branchProfit: 0,
+      branchRows: [],
       completedAt: now(state)
     };
     return { ok: true, closing: state.closing };
   }
   function wasteOptions(state) {
     const servings = state.batches.reduce((s, b) => s + b.servings, 0);
+    // 店长在岗时，废料回收处理费也打折。
+    const recycleBase = 8 + Math.ceil(servings * .4);
+    const recycleCost = Math.round(recycleBase * (1 - managerEffects(state).wasteDiscount));
     return {
-      recycle: { cost: 8 + Math.ceil(servings * .4), eco: 8, rep: 1, label: '分类回收' },
-      discard: { cost: 0, eco: -6, rep: -1, label: '直接丢弃' },
+      recycle: { cost: recycleCost, baseCost: recycleBase, eco: 8, rep: 1, label: '分类回收' },
+      discard: { cost: 0, baseCost: 0, eco: -6, rep: -1, label: '直接丢弃' },
       servings
     };
   }
@@ -1682,30 +2358,75 @@
     const rent = num(state.closing.rent, RENT);
     state.cash -= wages + rent;
     state.stats.wages = wages;
+    // 分店由店长按日经营，先结算当天分店净利，再处理银行与应急借款。
+    const branchSettle = settleBranches(state);
+    state.closing.branchIncome = branchSettle.income;
+    state.closing.branchCost = branchSettle.cost;
+    state.closing.branchProfit = branchSettle.profit;
+    state.closing.branchRows = branchSettle.rows;
     // Bank loans due today are debited before emergency financing; if cash is
     // short, they roll over with a penalty instead of silently disappearing.
     const bankSettle = settleBankLoans(state);
     state.closing.bankRepaid = bankSettle.repaid;
     state.closing.bankOverdue = bankSettle.overdue;
+    // 提前还款时已记入 stats.bankInterest；到期扣款这里再补上当日利息。
+    state.closing.bankInterest = num(state.stats.bankInterest, 0) + bankSettle.interest;
     // manager experience: one settlement per day.
     state.staff.roster.filter(s => staffOn(s, 'manager')).forEach(s => addStaffXp(state, s, 'manager', num(STAFF_XP.manager, 5)));
-    // emergency loans
+    // 应急借款：默认按缺口一直借到现金转正（MAX_LOANS=0）；保留可配置上限。
     let loans = 0;
-    while (state.cash < 0 && loans < MAX_LOANS) {
-      state.cash += LOAN_AMOUNT;
-      state.debt += LOAN_AMOUNT * (1 + LOAN_INTEREST);
-      loans++;
+    if (state.cash < 0) {
+      const needed = Math.max(0, Math.ceil(-state.cash / LOAN_AMOUNT));
+      const allowed = MAX_LOANS > 0 ? Math.min(needed, MAX_LOANS) : needed;
+      // 防止 NaN/Infinity 把日结拖死；正常财务状态远达不到这个量级。
+      loans = Math.min(allowed, 1000000);
+      state.cash += loans * LOAN_AMOUNT;
+      state.debt += loans * LOAN_AMOUNT * (1 + LOAN_INTEREST);
     }
     state.closing.loans = loans;
     const revenue = state.stats.revenue;
-    const costs = state.stats.prepCost + state.stats.serveCost + state.stats.platformFees + wages + rent + state.closing.wasteCost;
-    const profit = revenue + state.stats.tips - costs;
+    const tips = state.stats.tips;
+    const prepCost = state.stats.prepCost;
+    const serveCost = state.stats.serveCost;
+    const campaignCost = num(state.stats.campaignCost, 0);
+    const platformFees = state.stats.platformFees;
+    const wasteCost = state.closing.wasteCost;
+    const bankInterest = num(state.closing.bankInterest, 0);
+    const income = revenue + tips;
+    const variableCosts = prepCost + serveCost + campaignCost + platformFees;
+    const grossProfit = income - variableCosts;
+    const fixedCosts = wages + rent + wasteCost + bankInterest;
+    const costs = variableCosts + fixedCosts;
+    const profit = income - costs;
+    const branchProfit = num(branchSettle.profit, 0);
+    const totalProfit = profit + branchProfit;
+    const grossMargin = income > 0 ? grossProfit / income : 0;
+    // 单品销量与估算毛利：售价按实收，成本按配方成本估算（不含外卖包装）。
+    const drinkSales = Object.keys(state.stats.byDrink || {}).map(id => {
+      const cups = num(state.stats.byDrink[id], 0);
+      if (!cups || !drinkDef(id)) return null;
+      const entry = menuEntry(state, id);
+      const fallback = cups * num(entry && entry.price, drinkDef(id).price);
+      const drinkRevenue = num((state.stats.byDrinkRevenue || {})[id], 0) || fallback;
+      const cost = cups * drinkCost(id, false);
+      return {
+        drinkId: id, cups, revenue: Math.round(drinkRevenue), cost: Math.round(cost),
+        gross: Math.round(drinkRevenue - cost),
+        marginPct: drinkRevenue > 0 ? (drinkRevenue - cost) / drinkRevenue : 0
+      };
+    }).filter(Boolean).sort((a, b) => b.gross - a.gross);
     const summary = {
-      day: state.day, revenue, tips: state.stats.tips, costs, profit,
-      wages, rent, wasteCost: state.closing.wasteCost,
-      prepCost: state.stats.prepCost, serveCost: state.stats.serveCost,
-      platformFees: state.stats.platformFees,
-      served: state.stats.served, lost: state.stats.lost,
+      day: state.day, revenue, tips, costs, profit: totalProfit,
+      storeProfit: profit,
+      income, variableCosts, grossProfit, grossMargin, fixedCosts,
+      branchIncome: num(branchSettle.income, 0), branchCost: num(branchSettle.cost, 0),
+      branchProfit, branches: branchSettle.rows,
+      totalIncome: income + num(branchSettle.income, 0), totalCosts: costs + num(branchSettle.cost, 0),
+      wages, wageGross: num(state.closing.wageGross, wages), wageDiscount: num(state.closing.wageDiscount, 0),
+      rent, wasteCost,
+      prepCost, serveCost, campaignCost, platformFees, bankInterest,
+      served: state.stats.served, lost: state.stats.lost, cancelled: num(state.stats.cancelled, 0),
+      drinkSales,
       stockoutLost: num(state.stats.stockoutLost, 0),
       stockoutRevenue: num(state.stats.stockoutRevenue, 0),
       stockoutByDrink: state.stats.stockoutByDrink || {},
@@ -1719,7 +2440,7 @@
     };
     state.totals.served += state.stats.served;
     state.totals.revenue += revenue + state.stats.tips;
-    state.totals.profit += profit;
+    state.totals.profit += totalProfit;
     state.totals.losses += state.stats.lost;
     state.totals.days++;
     state.phase = 'settle';
@@ -1740,18 +2461,23 @@
     state.batches = [];
     state.prepTasks = [];
     state.orders = [];
-    state.service = { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0 };
-    state.closing = { wasteChoice: null, wages: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0, bankOverdue: 0 };
+    state.service = { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0, planStats: null };
+    state.closing = { wasteChoice: null, wages: 0, wageGross: 0, wageDiscount: 0, rent: RENT, wasteCost: 0, leftovers: 0, loans: 0, bankRepaid: 0, bankInterest: 0, bankOverdue: 0, branchIncome: 0, branchCost: 0, branchProfit: 0, branchRows: [] };
     state.stats = {
-      served: 0, lost: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
-      reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0,
-      wasteCups: 0, prepCost: 0, serveCost: 0, wages: 0, platformFees: 0,
+      served: 0, lost: 0, cancelled: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
+      reviews: [], totalWait: 0, byDrink: {}, byDrinkRevenue: {}, deliveries: 0, lateDeliveries: 0,
+      wasteCups: 0, prepCost: 0, serveCost: 0, campaignCost: 0, bankInterest: 0, wages: 0, platformFees: 0,
       orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
       stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
       history: state.stats.history || []
     };
     state.campaigns.forEach(c => c.daysLeft--);
     state.campaigns = state.campaigns.filter(c => c.daysLeft > 0 && c.remaining > 0);
+    // 清理过期的新品上架记录，避免存档越攒越大。
+    const newDrinkDay = state.research.newDrinkDay || {};
+    for (const id of Object.keys(newDrinkDay)) {
+      if (state.day - num(newDrinkDay[id], 0) > NOVELTY_DAYS + 2) delete newDrinkDay[id];
+    }
     state.staff.roster.forEach(s => { s.stamina = 100; s.status = s.station === 'none' ? 'idle' : 'idle'; });
     state.staff.roster = state.staff.roster.filter(s => !s.temporary);
     state.staff.lastRefreshDay = 0;
@@ -1768,7 +2494,11 @@
   function grade(state) {
     const stars = starsForRep(state.rep);
     const cash = state.cash - state.debt;
-    const platform = (state.platforms.blue.rating + state.platforms.yellow.rating) / 2;
+    // 只把已开通的平台计入评级；没开平台不应因为默认 5 分而白拿加分。
+    const enabledPlatforms = [state.platforms.blue, state.platforms.yellow].filter(p => p && p.enabled);
+    const platform = enabledPlatforms.length
+      ? enabledPlatforms.reduce((sum, p) => sum + num(p.rating, 5), 0) / enabledPlatforms.length
+      : 3;
     const score = stars * 16 + clamp(state.rep / 100, 0, 1) * 8 + clamp(cash / 12000, -0.5, 1) * 18 + clamp((platform - 3) * 4, -6, 8) - (state.totals.losses > 20 ? 4 : 0);
     if (score >= 82) return 'S';
     if (score >= 65) return 'A';
@@ -1799,16 +2529,19 @@
     spawnPlanOrders(state);
     tickOrders(state, dt);
     tickStaff(state, dt);
-    // staff drain/rest
+    // staff drain/rest：上班就会累，忙碌的店员体力持续下降，闲着才恢复。
     for (const s of state.staff.roster) {
-      if (s.status === 'working' && !staffOn(s, 'maker')) s.stamina = clamp(s.stamina - dt * .05, 0, 100);
-      if (s.status === 'idle') s.stamina = clamp(s.stamina + dt * .6, 0, 100);
+      if (s.status === 'working') drainStamina(state, s, dt * .055);
+      if (s.status === 'idle') recoverStamina(state, s, dt * .6);
     }
     // delivery staff can only be freed by tickOrders; no extra.
     for (const o of state.orders) {
       if (o.status === 'queued' && o.type === 'delivery' && o.deadline && now(state) > o.deadline + 20) loseOrder(state, o, 'late');
     }
-    if (state.clock.minute >= CLOSE_MIN) {
+    // 20:00 起不再接单，进入「收尾」：把已经在做/排队的单做完再打烊。
+    // 只有队列清空，或收尾超过 closeGraceMin，才真正进入打烊结算。
+    const live = state.orders.filter(o => !['done', 'lost'].includes(o.status)).length;
+    if (state.clock.minute >= CLOSE_MIN && (live === 0 || state.clock.minute >= CLOSE_MIN + CLOSE_GRACE_MIN)) {
       const c = closeDay(state);
       events.push({ type: 'phase', phase: 'closing' });
       if (!c.ok) events.push({ type: 'toast', message: c.reason });
@@ -1819,6 +2552,38 @@
   // ---------------------------------------------------------------
   // save
   // ---------------------------------------------------------------
+  // 旧存档没有 planStats 时，从 service.plan 反推一份，保证营业页能显示实际目标。
+  function normalizePlanStats(raw, plan) {
+    const list = Array.isArray(plan) ? plan : [];
+    const fallback = {
+      variance: 0,
+      factor: 1,
+      walkins: list.length,
+      walkinOrders: list.filter(p => p && p.type !== 'delivery' && !p.groupbuy).length,
+      platformOrders: {
+        blue: list.filter(p => p && p.type === 'delivery' && p.platform === 'blue').length,
+        yellow: list.filter(p => p && p.type === 'delivery' && p.platform === 'yellow').length
+      },
+      deliveryOrders: list.filter(p => p && p.type === 'delivery').length,
+      groupBuyOrders: list.filter(p => p && p.groupbuy).length,
+      total: list.length
+    };
+    if (!raw || typeof raw !== 'object') return list.length ? fallback : null;
+    const platforms = raw.platformOrders && typeof raw.platformOrders === 'object' ? raw.platformOrders : {};
+    return {
+      variance: clamp(num(raw.variance, fallback.variance), 0, .6),
+      factor: clamp(num(raw.factor, fallback.factor), .4, 1.6),
+      walkins: Math.max(0, Math.round(num(raw.walkins, fallback.walkins))),
+      walkinOrders: Math.max(0, Math.round(num(raw.walkinOrders, fallback.walkinOrders))),
+      platformOrders: {
+        blue: Math.max(0, Math.round(num(platforms.blue, fallback.platformOrders.blue))),
+        yellow: Math.max(0, Math.round(num(platforms.yellow, fallback.platformOrders.yellow)))
+      },
+      deliveryOrders: Math.max(0, Math.round(num(raw.deliveryOrders, fallback.deliveryOrders))),
+      groupBuyOrders: Math.max(0, Math.round(num(raw.groupBuyOrders, fallback.groupBuyOrders))),
+      total: Math.max(0, Math.round(num(raw.total, fallback.total)))
+    };
+  }
   function sanitize(raw) {
     try {
       if (typeof raw === 'string') raw = JSON.parse(raw);
@@ -1827,9 +2592,32 @@
       const s = raw;
       s.day = clamp(num(s.day, 1), 1, 999);
       s.shopName = typeof s.shopName === 'string' && s.shopName.trim() ? s.shopName.trim().slice(0, 12) : ((D.INITIAL && D.INITIAL.shopName) || '半糖日常');
+      s.locationId = LOC[s.locationId] ? s.locationId : ((LOCATIONS[0] && LOCATIONS[0].id) || 'alley');
+      s.chain = s.chain && typeof s.chain === 'object' ? s.chain : { branches: [], max: 2, nextId: 1 };
+      s.chain.max = clamp(Math.round(num(s.chain.max, 2)), 0, 2);
+      s.chain.branches = Array.isArray(s.chain.branches) ? s.chain.branches.slice(0, s.chain.max).filter(b => b && LOC[b.locationId]).map(b => ({
+        id: String(b.id || 'branch'),
+        name: String(b.name || ((LOC[b.locationId].name) + '分店')).slice(0, 20),
+        locationId: b.locationId,
+        manager: {
+          id: String((b.manager && b.manager.id) || ''),
+          name: String((b.manager && b.manager.name) || '店长').slice(0, 8),
+          skill: clamp(Math.round(num(b.manager && b.manager.skill, 3)), 1, 5),
+          wage: Math.max(0, num(b.manager && b.manager.wage, 300))
+        },
+        staffCount: clamp(Math.round(num(b.staffCount, 2)), 1, 6),
+        staffWage: Math.max(0, num(b.staffWage, 160)),
+        menuCount: clamp(Math.round(num(b.menuCount, 6)), 1, 30),
+        avgPrice: Math.max(1, num(b.avgPrice, 20)),
+        openedDay: clamp(Math.round(num(b.openedDay, s.day)), 1, 999),
+        lastProfit: num(b.lastProfit, 0)
+      })) : [];
+      s.chain.nextId = Math.max(1, Math.round(num(s.chain.nextId, 1)));
       s.cash = Math.max(-99999, num(s.cash, START_CASH));
       s.debt = Math.max(0, num(s.debt, 0));
       s.rep = clamp(num(s.rep, 60), 0, 100);
+      s.repParts = s.repParts && typeof s.repParts === 'object' ? s.repParts : { taste: s.rep, speed: s.rep, service: s.rep, value: s.rep };
+      for (const k of ['taste', 'speed', 'service', 'value']) s.repParts[k] = clamp(num(s.repParts[k], s.rep), 0, 100);
       s.clock = s.clock || { minute: PREP_START, paused: false };
       s.clock.minute = clamp(num(s.clock.minute, PREP_START), 0, 2400);
       s.clock.paused = !!s.clock.paused;
@@ -1837,8 +2625,15 @@
       s.research.nodes = Array.isArray(s.research.nodes) ? s.research.nodes.filter(id => nodeDef(id)) : [];
       s.research.ingredients = Array.isArray(s.research.ingredients) ? s.research.ingredients.filter(id => ing(id)) : starterIngredients();
       s.research.drinks = Array.isArray(s.research.drinks) ? s.research.drinks.filter(id => drinkDef(id)) : starterDrinks();
+      s.research.newDrinkDay = s.research.newDrinkDay && typeof s.research.newDrinkDay === 'object' ? s.research.newDrinkDay : {};
+      for (const id of Object.keys(s.research.newDrinkDay)) {
+        if (!drinkDef(id) || !s.research.drinks.includes(id)) delete s.research.newDrinkDay[id];
+        else s.research.newDrinkDay[id] = clamp(num(s.research.newDrinkDay[id], s.day), 1, 999);
+      }
       s.research.equipment = s.research.equipment || {};
       for (const line of ['brew','pearl','foam','sealer','fridge','station','bag']) s.research.equipment[line] = clamp(num(s.research.equipment[line], 0), 0, 3);
+      s.research.env = s.research.env || {};
+      for (const def of ENVIRONMENT) s.research.env[def.id] = clamp(num(s.research.env[def.id], 0), 0, ENV_MAX_LEVEL);
       s.batches = Array.isArray(s.batches) ? s.batches.filter(b => b && ing(b.ingredientId)).map(b => ({
         id: String(b.id || 'b'), ingredientId: b.ingredientId, servings: Math.max(0, num(b.servings, 0)),
         quality: clamp(num(b.quality, 100), 0, 100), readyAt: num(b.readyAt, 0), expiresAt: num(b.expiresAt, 0), station: b.station || null
@@ -1898,28 +2693,34 @@
       s.eventId = EVENTS.find(e => e.id === s.eventId) ? s.eventId : null;
       s.flags = Object.assign({ tutorialDone:false, endingSeen:false, staffHiring:false, staffCap1:false, staffCap2:false, platformBlue:false, platformYellow:false }, s.flags || {});
       s.totals = Object.assign({ served:0, revenue:0, profit:0, losses:0, days:0 }, s.totals || {});
-      s.settings = Object.assign({ sound:true, motion:true }, s.settings || {});
+      s.settings = Object.assign({ sound:true, motion:true, speed:1 }, s.settings || {});
+      s.settings.speed = [1, 2, 4].includes(Number(s.settings.speed)) ? Number(s.settings.speed) : 1;
       s.rngCursor = Math.max(0, num(s.rngCursor, 0));
       s.lastSummary = s.lastSummary && typeof s.lastSummary === 'object' ? s.lastSummary : null;
       s.phase = ['prep','service','closing','settle','ending'].includes(s.phase) ? s.phase : 'prep';
-      s.orders = Array.isArray(s.orders) ? s.orders.slice(0, 120).filter(o => o && o.id) : [];
+      s.orders = Array.isArray(s.orders) ? s.orders.slice(0, MAX_PLAN + 60).filter(o => o && o.id) : [];
       s.nextOrderId = Math.max(1, num(s.nextOrderId, 1));
-      s.service = s.service || { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0 };
-      s.service.plan = Array.isArray(s.service.plan) ? s.service.plan.slice(0, 80) : [];
+      s.service = s.service || { started: false, paused: false, elapsed: 0, plan: [], planIndex: 0, planStats: null };
+      s.service.plan = Array.isArray(s.service.plan) ? s.service.plan.slice(0, MAX_PLAN) : [];
       s.service.planIndex = Math.max(0, Math.min(s.service.plan.length, num(s.service.planIndex, 0)));
+      s.service.planStats = normalizePlanStats(s.service.planStats, s.service.plan);
       s.service.paused = false;
+      s.orders.forEach(o => { o.priority = !!o.priority; });
       const sd = {
-        served:0, lost:0, revenue:0, tips:0, perfect:0, good:0, bad:0,
-        reviews:[], totalWait:0, byDrink:{}, deliveries:0, lateDeliveries:0,
-        wasteCups:0, prepCost:0, serveCost:0, wages:0, platformFees:0,
+        served:0, lost:0, cancelled:0, revenue:0, tips:0, perfect:0, good:0, bad:0,
+        reviews:[], totalWait:0, byDrink:{}, byDrinkRevenue:{}, deliveries:0, lateDeliveries:0,
+        wasteCups:0, prepCost:0, serveCost:0, campaignCost:0, bankInterest:0, wages:0, platformFees:0,
         orders:0, walkinOrders:0, deliveryOrders:0, campaignOrders:0,
         stockoutLost:0, stockoutRevenue:0, stockoutByDrink:{}, history:[]
       };
       s.stats = Object.assign(sd, s.stats || {});
       if (!s.stats.stockoutByDrink || typeof s.stats.stockoutByDrink !== 'object') s.stats.stockoutByDrink = {};
+      if (!s.stats.byDrinkRevenue || typeof s.stats.byDrinkRevenue !== 'object') s.stats.byDrinkRevenue = {};
       s.stats.stockoutLost = Math.max(0, num(s.stats.stockoutLost, 0));
       s.stats.stockoutRevenue = Math.max(0, num(s.stats.stockoutRevenue, 0));
-      s.closing = Object.assign({ wasteChoice:null, wages:0, rent:RENT, wasteCost:0, leftovers:0, loans:0, bankRepaid:0, bankOverdue:0 }, s.closing || {});
+      s.stats.cancelled = Math.max(0, Math.round(num(s.stats.cancelled, 0)));
+      s.stats.bankInterest = Math.max(0, num(s.stats.bankInterest, 0));
+      s.closing = Object.assign({ wasteChoice:null, wages:0, wageGross:0, wageDiscount:0, rent:RENT, wasteCost:0, leftovers:0, loans:0, bankRepaid:0, bankInterest:0, bankOverdue:0, branchIncome:0, branchCost:0, branchProfit:0, branchRows:[] }, s.closing || {});
       if (!Array.isArray(s.stats.reviews)) s.stats.reviews = [];
       s.stats.reviews = s.stats.reviews.slice(0, 60);
       s.stats.history = Array.isArray(s.stats.history) ? s.stats.history.slice(-100) : [];
@@ -1949,10 +2750,12 @@
     refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, hireTempStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
     setShopName, bankLoanOptions, takeBankLoan, repayBankLoan, bankOutstanding, setPlatformRiderMode,
     staffSkillProgress, addStaffXp,
-    startPrepTask, collectPrepTask, availableServings, consumeCup, expireBatches,
+    startPrepTask, collectPrepTask, availableServings, consumeCup, canConsumeCup, expireBatches, managerEffects,
     prepTaskProgress, prepTaskStatus, prepStationFor, stationCapacity,
     setPrice, toggleMenuDrink, addCampaign, removeCampaign,
     serveManual, discardCup, reviewOrder, scoreCup, targetForDrink, cupFromTarget,
+    setOrderPriority, cancelOrder,
+    demandVariance, drinkAffinity, prepBatchCost, distributePlanTimes, currentDemandWindow,
     canBuyResearch, buyResearch, canUpgradeEquipment, upgradeEquipment,
     equipmentEffects, stationCapacity, setPlatform: function (state, id, enabled) {
       if (!['blue','yellow'].includes(id)) return { ok: false, reason: '未知平台' };
@@ -1963,10 +2766,14 @@
     },
     platformRating: function (state, id) { return state.platforms[id] ? state.platforms[id].rating : 0; },
     isDrinkMakeable, activeMenu, menuEntry, unlockedDrink, unlockedIngredient,
-    foodCost, starsForRep, weather: function (state) { return weather(state); },
+    noveltyDrinks, menuBreadth: menuBreadthMult, noveltyTraffic: noveltyTrafficMult,
+    envEffects, envLevel, priceImpact, cupWorkload,
+    locationOf, locationDef, locationRent, relocationOptions, canRelocate, relocateShop,
+    branchManagerCandidates, branchForecast, canOpenBranch, openBranch, settleBranches,
+    foodCost, drinkCost, starsForRep, weather: function (state) { return weather(state); },
     event: function (state) { return eventObj(state); }, isWeekend,
     wasteOptions, chooseWaste,
     sanitize, serialize, save, load, SAVE_KEY,
-    _debug: { rand, RENT, GMPS, CLOSE_MIN, makeSeconds, scoreCup, waitRatio: waitedRatio, campaignTraffic }
+    _debug: { rand, RENT, GMPS, CLOSE_MIN, LAST_ORDER_MIN, CLOSE_GRACE_MIN, makeSeconds, scoreCup, waitRatio: waitedRatio, campaignTraffic, distributePlanTimes, rollDayDemand, DEMAND_CURVE, MAX_PRIORITY, MAX_PLAN }
   };
 });

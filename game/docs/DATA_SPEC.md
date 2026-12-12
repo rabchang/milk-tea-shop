@@ -8,8 +8,9 @@
 {
   INGREDIENTS,          // 41
   DRINKS,               // 105
-  RESEARCH,             // 27 nodes
+  RESEARCH,             // 36 nodes（含 9 个店面环境节点）
   EQUIPMENT,            // 7 lines x 3 levels
+  ENVIRONMENT,          // 4 项店面环境
   STAFF_ROLES,          // 5
   CAMPAIGNS,            // 5 templates
   WEATHERS,             // >= 5
@@ -156,30 +157,45 @@
 
 ```js
 EQUIPMENT = [
- { id:'brew', name:'萃茶机', levels:[{cost:800,effects:{teaSlots:1,brewSpeed:.10,teaQuality:3}}, {cost:1800,effects:{teaSlots:1,brewSpeed:.10,teaQuality:3}}, {cost:3500,effects:{teaSlots:1,brewSpeed:.10,teaQuality:4}}] },
- { id:'pearl', name:'珍珠锅', levels:[...] },
- { id:'foam', name:'奶盖机', levels:[...] },
- { id:'sealer', name:'封口机', levels:[...] },
- { id:'fridge', name:'冷柜', levels:[...] },
- { id:'station', name:'制作工位', levels:[...] },
- { id:'bag', name:'外卖保温箱', levels:[...] }
+ { id:'brew', name:'萃茶机', levels:[{cost:800,effects:{teaSlots:1,brewSpeed:.10}}, {cost:1800,effects:{teaSlots:1,brewSpeed:.10}}, {cost:3500,effects:{teaSlots:1,brewSpeed:.10}}] },
+ { id:'pearl', name:'珍珠锅', levels:[{cost:600,effects:{pearlBonus:2,pearlSpeed:.10}}, ...] },
+ { id:'foam', name:'奶盖机', levels:[{cost:700,effects:{foamBonus:2,foamSpeed:.10}}, ...] },
+ { id:'sealer', name:'封口机', levels:[{cost:500,effects:{sealSpeed:.15,errorReduce:.05}}, ...] },
+ { id:'fridge', name:'冷柜', levels:[{cost:900,effects:{shelfMult:.40}}, ...] },
+ { id:'station', name:'制作工位', levels:[{cost:1200,effects:{stations:1}}, ...] },
+ { id:'bag', name:'外卖保温箱', levels:[{cost:500,effects:{bagCapacity:1,deliverySpeed:.12}}, ...] }
 ]
 ```
-- 具体数值按计划 3.4：brew/pearl/foam/sealer/fridge/station/bag；每级成本与效果在 data.js 写清楚。
+- 具体数值按计划 3.4：brew/pearl/foam/sealer/fridge/station/bag；每级成本与效果在 data.js 写清楚。<br>**effects 的 key 必须与 `core.equipmentEffects` 一致**；UI 直接展示 data 里的 effects，未实现的字段不应写进 data。
 - 设备等级 0=未购，最高 3；`station` 从 0 购到 1/2/3 表示额外工位（基础工位=1）。
+
+## LOCATIONS（3）
+
+字段：`id, name, short, desc, rent, demandMult, priceTolerance, relocateCost, minDay, minRep, branchCost, branchStaff`。
+
+| id | 名称 | 日租 | 客流 | 价格容忍 | 搬迁费 | 门槛 | 分店投入 | 分店店员 |
+|---|---|---:|---:|---:|---:|---|---:|---:|
+| alley | 街角小店 | 150 | 1.0 | 0 | 0 | day 1 / 口碑 0 | 4000 | 1 |
+| community | 社区临街店 | 280 | 1.5 | +2% | 2500 | day 3 / 口碑 65 | 9000 | 2 |
+| mall | 商场档口 | 650 | 2.2 | +5% | 12000 | day 8 / 口碑 82 | 24000 | 3 |
+
+- 搬迁只改当前店的位置、租金、客流和价格容忍度，不改菜单/员工/研发。
+- 分店由一名管理熟练度 3 以上的正式店长独立经营，按日结算；分店菜单取开店时的在售菜单快照，最多 2 家。
+- 分店收入 = 预计杯数 × 开店均价；成本 = 原料 32% + 店员日薪（160/人）+ 店长日薪 + 分店租金；净利进入日结。
 
 ## STAFF_ROLES / CAMPAIGNS / WEATHERS / EVENTS
 
-- `STAFF_ROLES`: 5 个角色，含 `id,name,station,baseWage,statKeys,glyph,color`。工资范围：prep 100–180、maker 120–220、packer 90–150、rider 100–180、manager 250–400。
-- `CAMPAIGNS`: 5 个模板，字段 `id,name,desc,channel,orderBoost,avgPriceMult,platformFee,quota,days,cost,fixedTraffic`；对应 2.5。
-- `WEATHERS`: >=5（晴/多云/小雨/热浪/降温），含 `demandMult, tagBias[]`。
-- `EVENTS`: >=8（发薪日/校园庆典/探店博主/隔壁新店/原料促销/平台团购/周末市集/气温骤变），含 `demandAdd,budgetMult,type`。
-- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:4, loanAmount:500, loanInterest:.05`；需求/评价/员工/外卖公式系数；`bank` 为三档贷款、授信与逾期参数；`staff.xp` 为岗位经验与升级门槛；`staff.tempWageMult` 控制兼职日薪，`staff.autoPrepBelow=3` 控制备料自动补料阈值。
+- `STAFF_ROLES`: 5 个角色，含 `id,name,station,baseWage,statKeys,glyph,color`。baseWage：prep 100–180、maker 120–220、packer 90–150、rider 100–180、manager 250–400；候选人实际日薪 = baseWage + 主岗溢价（22/级）+ 第二岗溢价（10/级）+ 随机溢价（最高约 +74）。候选人主岗 3–5 级、第二岗 2–4 级，其他岗位 1–2 级；`manager`（店长）排在管理岗时给全店加成，数值见 `CONTRACT.md` §2「店长」。
+- `ENVIRONMENT`: 4 项店面环境（灯光/座位/绿植/音乐），含 `id,name,glyph,desc,effect,color`；等级来自研发节点 `unlocks.env`，最高 3 级；加成：客流/耐心/价格容忍/好评口碑/出杯速度。
+- `CAMPAIGNS`: 5 个模板，字段 `id,name,desc,channel,orderBoost,avgPriceMult,platformFee,quota,days,cost,fixedTraffic`；对应 2.5。`fixedTraffic` 只对 `walkin` 渠道加堂食客流；`platformFee` 在每笔活动订单成交时扣除；`cost` 计入当日推广成本。
+- `WEATHERS`: >=5（晴/多云/小雨/热浪/降温），含 `demandMult, tagBias[]`；`tagBias` 引用 `TAGS`，影响 `chooseDrink` 的品类权重和 menu 的「今日热/冷」。
+- `EVENTS`: >=8（发薪日/校园庆典/探店博主/隔壁新店/原料促销/平台团购/周末市集/气温骤变），含 `demandAdd,budgetMult,type`；可选 `tagBias[]`（品类偏好）、`costMult`（备料成本倍率）、`platformMult`（外卖单量倍率）、`repMult`（好评口碑倍率）。当前取值：`blogger_visit.repMult=1.6`、`ingredient_sale.costMult=.8`、`platform_groupbuy.platformMult=1.6`、`cold_snap.tagBias=[warm×1.25, iced×.85]`。
+- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:0, loanAmount:500, loanInterest:.05`（`maxDebtLoans:0` 表示不设应急借款笔数上限，按缺口借到现金转正）；顾客耐心 `patience.walkin:[40,65] / vip:[30,50]`（游戏分钟，每位顾客区间内随机）、`patience.deliveryMinutes:60`（外卖交付窗口，游戏分钟）；打烊节奏 `lastOrderBeforeClose:10`（最后点单）、`closeGraceMin:60`（收尾上限）；需求/评价/员工/外卖公式系数；`demand.menuBreadthFree/menuBreadthPerDrink/menuBreadthMax` 控制菜单宽度加成，`demand.noveltyDays/noveltyTrafficPerDrink/noveltyTrafficMax/noveltyWeightMult` 控制新品加成；`demand.variance:0.16` 控制实际客流相对预测的波动，`demand.curve` 为五段日内客流曲线（`{start,end,label,weight}`，必须覆盖开门到最后点单时间）；`review.handmadeBonus/handmadeTip` 控制手作加分与小费；`service.maxPriority:2` 控制同时加急单数，`service.maxPlan:200` 控制单日排单上限（同步 `sanitize` 的 plan/orders 裁剪）；`pricing.*` 控制定价转化；`bank` 为三档贷款、授信与逾期参数（7/14/21 天分别 0.5%/1%/1.5% 手续费，约合年化 26%）；`staff.xp` 为岗位经验与升级门槛；`staff.tempWageMult` 控制兼职日薪，`staff.autoPrepBelow=3` 控制备料自动补料阈值。
 - `LABELS`: SUGAR（0/3/5/7/10）、ICE（none/less/normal/more）、SIZE、各 category 中文名。
 
 ## 测试要求（`game/tests/data.test.js`）
 
-- 41 原料、105 饮品、27 研发、7 设备线（每线 3 级）、5 员工角色、>=5 活动、>=5 天气、>=8 事件。
+- 41 原料、105 饮品、36 研发（含 9 个店面环境节点）、7 设备线（每线 3 级）、3 个位置、4 项店面环境、5 员工角色、>=5 活动、>=5 天气、>=8 事件。
 - 所有饮品 `recipe` 里的原料/糖浆存在；toppings 长度为 0–2；研发解锁的 drink/ingredient 存在；研发 DAG 无环。
 - 初始 4 款饮品、其配方所需原料全部在 `INITIAL.ingredients` 中；`INITIAL.menu` 是这 4 款。
 - 每个未解锁原料/饮品都有可达研发节点；所有成本 > 0；设备成本递增。

@@ -298,6 +298,7 @@
     const stats = state.stats || {};
     const closing = state.closing || {};
     const wages = Number(closing.wages) || 0;
+    const wageDiscount = Number(closing.wageDiscount) || 0;
     const rent = Number(closing.rent) || 0;
     const wasteCost = Number(closing.wasteCost) || 0;
     const prepCost = Number(stats.prepCost) || 0;
@@ -305,11 +306,15 @@
     const platformFees = Number(stats.platformFees) || 0;
     const revenue = Number(stats.revenue) || 0;
     const tips = Number(stats.tips) || 0;
-    const costs = prepCost + serveCost + platformFees + wages + rent + wasteCost;
-    const profit = revenue + tips - costs;
+    const income = revenue + tips;
+    const variableCosts = prepCost + serveCost + platformFees;
+    const grossProfit = income - variableCosts;
+    const grossMarginPct = income > 0 ? Math.round(grossProfit / income * 100) : 0;
+    const fixedCosts = wages + rent + wasteCost;
+    const profit = grossProfit - fixedCosts;
     return '<section class="card cls-card">' +
       '<div class="card-head">' +
-        '<div><p class="eyebrow">TODAY\'S LEDGER</p><span class="label">工资 / 房租与预计净利</span></div>' +
+        '<div><p class="eyebrow">TODAY\'S LEDGER</p><span class="label">毛利 / 工资 / 房租与预计净利</span></div>' +
         '<span class="hint">日结时统一扣除</span>' +
       '</div>' +
       '<div class="cls-ledger">' +
@@ -318,13 +323,16 @@
         '<div class="rline"><span>备料成本</span><b>' + esc(fmtMoney(-prepCost)) + '</b></div>' +
         '<div class="rline"><span>出杯耗材（杯 / 包装）</span><b>' + esc(fmtMoney(-serveCost)) + '</b></div>' +
         '<div class="rline"><span>平台抽成与骑手</span><b>' + esc(fmtMoney(-platformFees)) + '</b></div>' +
+        '<div class="rline strong"><span>毛利</span><b>' + esc(fmtMoney(grossProfit)) + '</b></div>' +
+        '<div class="rline muted"><span>毛利率</span><b>' + grossMarginPct + '%</b></div>' +
         '<div class="rline"><span>员工工资</span><b>' + esc(fmtMoney(-wages)) + '</b></div>' +
+        (wageDiscount > 0 ? '<div class="rline muted"><span>店长谈薪 · 工资省下</span><b>+' + esc(fmtMoney(wageDiscount)) + '</b></div>' : '') +
         '<div class="rline"><span>房租</span><b>' + esc(fmtMoney(-rent)) + '</b></div>' +
         '<div class="rline"><span>废料处理</span><b>' + esc(fmtMoney(-wasteCost)) + '</b></div>' +
         '<div class="rline total"><span>预计净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         '<div class="rline muted"><span>当前现金余额</span><b>' + esc(fmtMoney(state.cash)) + '</b></div>' +
       '</div>' +
-      '<p class="cls-note">工资、房租、废料费在日结时结清；钱不够就先借，利息 5%，最多四笔。</p>' +
+      '<p class="cls-note">毛利 = 收入 − 原料 / 耗材 / 平台费；净利再扣工资、房租与废料。钱不够就先借，利息 5%，最多四笔。</p>' +
       '<button class="btn btn-primary cls-settle-btn" type="button" data-act="settle" data-focus="settle">日结 →</button>' +
     '</section>';
   }
@@ -332,6 +340,7 @@
   function staffWageCardHtml(state) {
     const roster = (state.staff && state.staff.roster) || [];
     const total = roster.reduce(function (s, x) { return s + (Number(x.wage) || 0); }, 0);
+    const wageDiscount = Number(state.closing && state.closing.wageDiscount) || 0;
     const rows = roster.map(function (s) {
       return '<div class="cls-staff-row">' +
         '<span class="cls-staff-name"><b>' + esc(s.name) + '</b><span class="hint">' + esc(roleName(s.role)) + '</span></span>' +
@@ -340,7 +349,9 @@
       '</div>';
     }).join('');
     return '<section class="card cls-card">' +
-      '<div class="card-head"><div><span class="label">员工工资</span></div><span class="hint">共 ' + esc(fmtMoney(total)) + '</span></div>' +
+      '<div class="card-head"><div><span class="label">员工工资</span></div><span class="hint">共 ' + esc(fmtMoney(total)) +
+        (wageDiscount > 0 ? ' · 店长谈薪 −' + esc(fmtMoney(wageDiscount)) + '，实付 ' + esc(fmtMoney(total - wageDiscount)) : '') +
+      '</span></div>' +
       (rows || '<div class="empty-hint">没有员工，今天不用开工资。</div>') +
     '</section>';
   }
@@ -391,18 +402,30 @@
     const revenue = Number(S.revenue != null ? S.revenue : stats.revenue) || 0;
     const tips = Number(S.tips != null ? S.tips : stats.tips) || 0;
     const wages = Number(S.wages != null ? S.wages : (state.closing && state.closing.wages)) || 0;
+    const wageDiscount = Number(S.wageDiscount != null ? S.wageDiscount : (state.closing && state.closing.wageDiscount)) || 0;
     const rent = Number(S.rent != null ? S.rent : (state.closing && state.closing.rent)) || 0;
     const wasteCost = Number(S.wasteCost != null ? S.wasteCost : (state.closing && state.closing.wasteCost)) || 0;
     const prepCost = Number(S.prepCost != null ? S.prepCost : stats.prepCost) || 0;
     const serveCost = Number(S.serveCost != null ? S.serveCost : stats.serveCost) || 0;
+    const campaignCost = Number(S.campaignCost != null ? S.campaignCost : stats.campaignCost) || 0;
     const platformFees = Number(S.platformFees != null ? S.platformFees : stats.platformFees) || 0;
-    const costs = Number(S.costs != null ? S.costs : prepCost + serveCost + platformFees + wages + rent + wasteCost) || 0;
+    const costs = Number(S.costs != null ? S.costs : prepCost + serveCost + campaignCost + platformFees + wages + rent + wasteCost) || 0;
     const profit = Number(S.profit != null ? S.profit : revenue + tips - costs) || 0;
+    const income = Number(S.income != null ? S.income : revenue + tips) || 0;
+    const branchIncome = Number(S.branchIncome || 0) || 0;
+    const branchCost = Number(S.branchCost || 0) || 0;
+    const branchProfit = Number(S.branchProfit || 0) || 0;
+    const branches = Array.isArray(S.branches) ? S.branches : [];
+    const storeProfit = Number(S.storeProfit != null ? S.storeProfit : profit - branchProfit) || 0;
+    const grossProfit = Number(S.grossProfit != null ? S.grossProfit : income - (prepCost + serveCost + platformFees)) || 0;
+    const grossMarginPct = income > 0 ? Math.round(grossProfit / income * 100) : 0;
     const loans = Number(S.loans || 0);
+    const loanAmount = Number((data().BALANCE || {}).loanAmount) || 500;
     const debt = Number(S.debt != null ? S.debt : state.debt) || 0;
     const stockoutLost = Number(S.stockoutLost != null ? S.stockoutLost : stats.stockoutLost) || 0;
     const stockoutRevenue = Number(S.stockoutRevenue != null ? S.stockoutRevenue : stats.stockoutRevenue) || 0;
     const bankRepaid = Number(S.bankRepaid != null ? S.bankRepaid : (state.closing && state.closing.bankRepaid)) || 0;
+    const bankInterest = Number(S.bankInterest != null ? S.bankInterest : (state.closing && state.closing.bankInterest)) || 0;
     const bankOverdue = Number(S.bankOverdue != null ? S.bankOverdue : (state.closing && state.closing.bankOverdue)) || 0;
     const bankDebt = Number(S.bankDebt != null ? S.bankDebt : 0) || 0;
     const wasteChoice = S.wasteChoice || (state.closing && state.closing.wasteChoice);
@@ -421,13 +444,22 @@
         '<div class="rline strong"><span>收入合计</span><b>' + esc(fmtMoney(revenue + tips)) + '</b></div>' +
         '<div class="rline"><span>备料成本</span><b>' + esc(fmtMoney(-prepCost)) + '</b></div>' +
         '<div class="rline"><span>出杯耗材</span><b>' + esc(fmtMoney(-serveCost)) + '</b></div>' +
+        (campaignCost > 0 ? '<div class="rline"><span>活动推广</span><b>' + esc(fmtMoney(-campaignCost)) + '</b></div>' : '') +
         '<div class="rline"><span>平台抽成与骑手</span><b>' + esc(fmtMoney(-platformFees)) + '</b></div>' +
+        '<div class="rline strong"><span>毛利</span><b>' + esc(fmtMoney(grossProfit)) + '</b></div>' +
+        '<div class="rline muted"><span>毛利率</span><b>' + grossMarginPct + '%</b></div>' +
         '<div class="rline"><span>员工工资</span><b>' + esc(fmtMoney(-wages)) + '</b></div>' +
+        (wageDiscount > 0 ? '<div class="rline muted"><span>店长谈薪 · 工资省下</span><b>+' + esc(fmtMoney(wageDiscount)) + '</b></div>' : '') +
         '<div class="rline"><span>房租</span><b>' + esc(fmtMoney(-rent)) + '</b></div>' +
         '<div class="rline"><span>废料处理（' + esc(wasteChoice === 'recycle' ? '分类回收' : '直接丢弃') + '）</span><b>' + esc(fmtMoney(-wasteCost)) + '</b></div>' +
-        (stockoutLost > 0 ? '<div class="rline"><span>缺料未能下单 · ' + esc(stockoutLost) + ' 位</span><b>约 ' + esc(fmtMoney(stockoutRevenue)) + '</b></div>' : '') +
+        (stockoutLost > 0 ? '<div class="rline"><span>缺料流失 · ' + esc(stockoutLost) + ' 位</span><b>约 ' + esc(fmtMoney(stockoutRevenue)) + '</b></div>' : '') +
+        (branches.length ? '<div class="rline"><span>总店净利</span><b>' + esc(fmtMoney(storeProfit)) + '</b></div>' : '') +
+        (branches.length ? '<div class="rline"><span>分店收入 · ' + branches.length + ' 家</span><b>' + esc(fmtMoney(branchIncome)) + '</b></div>' : '') +
+        (branches.length ? '<div class="rline"><span>分店成本</span><b>' + esc(fmtMoney(-branchCost)) + '</b></div>' : '') +
+        (branches.length ? '<div class="rline"><span>分店净利</span><b>' + esc(fmtMoney(branchProfit)) + '</b></div>' : '') +
         '<div class="rline total"><span>今日净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
-        (loans > 0 ? '<div class="rline"><span>应急借款 · ' + esc(loans) + ' 笔</span><b>+' + esc(fmtMoney(loans * 500)) + '</b></div>' : '') +
+        (loans > 0 ? '<div class="rline"><span>应急借款 · ' + esc(loans) + ' 笔</span><b>+' + esc(fmtMoney(loans * loanAmount)) + '</b></div>' : '') +
+        (bankInterest > 0 ? '<div class="rline"><span>其中贷款利息</span><b>' + esc(fmtMoney(-bankInterest)) + '</b></div>' : '') +
         (bankRepaid > 0 ? '<div class="rline"><span>银行还款</span><b>' + esc(fmtMoney(-bankRepaid)) + '</b></div>' : '') +
         (bankOverdue > 0 ? '<div class="rline"><span>银行贷款逾期</span><b class="is-warn">' + esc(bankOverdue) + ' 笔</b></div>' : '') +
         (bankDebt > 0 ? '<div class="rline muted"><span>银行贷款余额</span><b>' + esc(fmtMoney(bankDebt)) + '</b></div>' : '') +
@@ -440,6 +472,61 @@
     '</div>';
   }
 
+  // 单品销量与估算毛利：优先用日结摘要里的 drinkSales，旧存档按今日统计估算。
+  function drinkSalesOf(state, summary) {
+    const S = summary || {};
+    if (Array.isArray(S.drinkSales)) return S.drinkSales;
+    const stats = state.stats || {};
+    const C = core();
+    const byDrink = stats.byDrink || {};
+    return Object.keys(byDrink).map(function (id) {
+      const cups = Number(byDrink[id]) || 0;
+      if (!cups || !drinkName(id)) return null;
+      const revenue = Number((stats.byDrinkRevenue || {})[id]) || 0;
+      const cost = C && typeof C.foodCost === 'function' ? cups * Number(C.foodCost(id)) : 0;
+      return {
+        drinkId: id, cups: cups, revenue: revenue, cost: cost,
+        gross: revenue - cost, marginPct: revenue > 0 ? (revenue - cost) / revenue : 0
+      };
+    }).filter(Boolean).sort(function (a, b) { return b.gross - a.gross; });
+  }
+
+  function drinkSalesCardHtml(state, summary) {
+    const rows = drinkSalesOf(state, summary).slice(0, 6);
+    if (!rows.length) return '';
+    const body = rows.map(function (r) {
+      const pct = Math.round((Number(r.marginPct) || 0) * 100);
+      return '<div class="cls-staff-row">' +
+        '<span class="cls-staff-name"><b>' + esc(drinkName(r.drinkId)) + '</b><span class="hint">' + esc(r.cups) + ' 杯</span></span>' +
+        '<span class="hint">' + esc(fmtMoney(Number(r.revenue) || 0)) + '</span>' +
+        '<b class="cls-staff-wage">毛利 ' + esc(fmtMoney(r.gross)) + ' · ' + pct + '%</b>' +
+      '</div>';
+    }).join('');
+    return '<section class="card side-card">' +
+      '<div class="card-head"><span class="label">单品销量与毛利</span><span class="hint">成本按配方估算</span></div>' +
+      body +
+    '</section>';
+  }
+
+  function repPartsCardHtml(state) {
+    const rp = state.repParts || {};
+    const items = [['taste', '口味'], ['speed', '速度'], ['service', '服务'], ['value', '性价比']];
+    const body = items.map(function (it) {
+      const v = Math.round(Number(rp[it[0]] != null ? rp[it[0]] : state.rep) || 0);
+      const pct = Math.max(0, Math.min(100, v));
+      return '<div class="rep-part">' +
+        '<span class="rep-part-label">' + esc(it[1]) + '</span>' +
+        '<i class="rep-part-bar"><b style="width:' + pct + '%"></b></i>' +
+        '<b class="rep-part-value">' + pct + '</b>' +
+      '</div>';
+    }).join('');
+    return '<section class="card side-card">' +
+      '<div class="card-head"><span class="label">口碑细项</span><span class="hint">口味 / 速度 / 服务 / 性价比</span></div>' +
+      body +
+      '<p class="side-note">口味看配方与品质，速度看等待，服务看做错与制作顺序，性价比看定价。</p>' +
+    '</section>';
+  }
+
   function settleSideHtml(state, summary) {
     const S = summary || {};
     const stats = state.stats || {};
@@ -447,6 +534,7 @@
     const rv = reviewStats(state);
     const served = Number(S.served != null ? S.served : stats.served) || 0;
     const lost = Number(S.lost != null ? S.lost : stats.lost) || 0;
+    const cancelled = Number(S.cancelled != null ? S.cancelled : stats.cancelled) || 0;
     const deliveries = Number(stats.deliveries) || 0;
     const lateDeliveries = Number(stats.lateDeliveries) || 0;
     const wasteCups = Number(stats.wasteCups) || 0;
@@ -466,7 +554,8 @@
         '<div class="settle-stats">' +
           '<div class="settle-stat"><span>完成订单</span><b>' + esc(served) + '</b><em>杯</em></div>' +
           '<div class="settle-stat"><span>流失客人</span><b>' + esc(lost) + '</b><em>位</em></div>' +
-          '<div class="settle-stat"><span>缺料流失</span><b>' + esc(stockoutLost) + '</b><em>位</em></div>' +
+          (cancelled ? '<div class="settle-stat"><span>其中主动退单</span><b>' + esc(cancelled) + '</b><em>单</em></div>' : '') +
+          '<div class="settle-stat"><span>其中缺料流失</span><b>' + esc(stockoutLost) + '</b><em>位</em></div>' +
           '<div class="settle-stat"><span>外卖完成</span><b>' + esc(deliveries) + '</b><em>单</em>' + (lateDeliveries ? '<em>超时 ' + esc(lateDeliveries) + '</em>' : '') + '</div>' +
           '<div class="settle-stat"><span>做废的杯子</span><b>' + esc(wasteCups) + '</b><em>杯</em></div>' +
           '<div class="settle-stat"><span>平均评分</span><b>' + esc(rv.avg ? rv.avg.toFixed(1) : '—') + '</b><em>星</em></div>' +
@@ -474,6 +563,8 @@
         '</div>' +
         '<p class="side-note">' + esc(starsForRep(state.rep)) + ' · 平台评分影响外卖单量。</p>' +
       '</section>' +
+      repPartsCardHtml(state) +
+      drinkSalesCardHtml(state, summary) +
       '<section class="card side-card">' +
         '<div class="card-head"><span class="label">评价摘录</span><span class="hint">' + esc(rv.total) + ' 条</span></div>' +
         '<div class="feedback">' + reviewQuotesHtml(state, summary) + '</div>' +

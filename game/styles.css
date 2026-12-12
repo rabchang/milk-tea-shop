@@ -111,7 +111,14 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 .rep-wrap{display:flex;align-items:baseline;gap:7px}
 .stars{color:var(--mango);font-size:14px;letter-spacing:1.5px;text-shadow:1px 1px 0 rgba(42,33,24,.22);white-space:nowrap}
 .rep-num{font-size:13px;font-weight:900;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.hud-actions{display:flex;gap:8px;flex:0 0 auto}
+.hud-actions{display:flex;gap:8px;flex:0 0 auto;align-items:center}
+.speed-control{display:flex;gap:2px;padding:2px;border:2px solid var(--ink);border-radius:10px;background:#fbf0de}
+.speed-btn{
+  min-width:28px;height:28px;padding:0 4px;border:0;border-radius:7px;background:transparent;
+  font-weight:900;font-size:10px;line-height:1;color:var(--ink-3);cursor:pointer
+}
+.speed-btn:hover{color:var(--ink)}
+.speed-btn.is-active{background:var(--ink);color:var(--cream)}
 .icon-btn{
   width:38px;height:38px;border:2px solid var(--ink);border-radius:12px;background:var(--cream);
   display:grid;place-items:center;box-shadow:2px 2px 0 var(--ink);font-size:16px;font-weight:900;
@@ -688,8 +695,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
   .day-chip{order:2;padding:4px 9px;border-radius:9px;margin-left:auto}
   .day-chip b{font-size:11px}
   .day-chip span{font-size:9px}
-  .hud-actions{order:3;gap:5px;margin-left:0}
+  .hud-actions{order:3;gap:5px;margin-left:0;flex-wrap:wrap}
   .icon-btn{width:33px;height:33px;border-radius:9px}
+  .speed-btn{min-width:24px;height:26px;font-size:9px}
   .hud-stats{order:4;width:100%;margin-left:0;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px dashed #e8d6bf}
   .stat-v{font-size:16px}
   .stars{font-size:12px;letter-spacing:1px}

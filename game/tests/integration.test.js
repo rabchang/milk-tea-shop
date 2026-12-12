@@ -680,7 +680,8 @@ test('定价与团购极端值不产生 NaN，需求/转化始终在合法区间
   for (const k of ['walkins', 'conversion', 'walkinOrders', 'deliveryOrders', 'groupBuyOrders', 'expectedOrders', 'priceIndex', 'stars']) {
     assert.ok(Number.isFinite(f[k]), 'forecast.' + k + ' 应为有限数字');
   }
-  assert.ok(f.conversion >= 0.25 && f.conversion <= 1.2);
+  const pricing = (Data.BALANCE && Data.BALANCE.pricing) || {};
+  assert.ok(f.conversion >= Number(pricing.conversionMin || 0.25) && f.conversion <= Number(pricing.conversionMax || 1.35));
   assert.ok(f.walkins >= 4);
   assert.ok(f.expectedOrders >= 0);
   assertCleanState(s, 'extreme-pricing');
@@ -689,7 +690,7 @@ test('定价与团购极端值不产生 NaN，需求/转化始终在合法区间
 // ---------------------------------------------------------------
 // 10. 应急借款
 // ---------------------------------------------------------------
-test('日结现金不足时自动借款（最多 4 笔、5% 利息、计入债务）', function () {
+test('日结现金不足时按缺口继续借款（5% 利息、计入债务）', function () {
   const s = newState(7272);
   prep(s, 'tea', 'four', 1);
   prep(s, 'foam', 'cheese', 1);
@@ -707,7 +708,7 @@ test('日结现金不足时自动借款（最多 4 笔、5% 利息、计入债�
   assert.equal(settled.summary.debt, s.debt);
   assertCleanState(s, 'loans');
 
-  // 债务上限：极端负现金最多 4 笔
+  // 不设笔数上限：极端负现金也要借到转正，而不是停在 −98150。
   const s2 = newState(7273);
   prep(s2, 'tea', 'four', 1);
   prep(s2, 'foam', 'cheese', 1);
@@ -716,8 +717,9 @@ test('日结现金不足时自动借款（最多 4 笔、5% 利息、计入债�
   assert.equal(Core.closeDay(s2).ok, true);
   s2.cash = -100000;
   Core.settleDay(s2);
-  assert.equal(s2.closing.loans, 4, '借款上限应为 4 笔');
-  assert.ok(s2.debt > 0);
+  assert.ok(s2.closing.loans > 4, '应继续借款直到现金转正，实际 ' + s2.closing.loans + ' 笔');
+  assert.ok(s2.cash >= 0, '借款后现金不应为负，实际 ' + s2.cash);
+  assert.ok(s2.debt > 100000, '债务应包含本金与利息');
   assertNoBadNumbers(s2, 'loans-max');
 });
 
@@ -735,4 +737,36 @@ test('clock.paused 时 tick 不推进时间、不处理订单；准备阶段可�
   s.clock.paused = false;
   Core.tick(s, 5);
   assert.equal(s.clock.minute, minute + 10);
+});
+
+// ---------------------------------------------------------------
+// 12. 实际排单 / 加急的存读档
+// ---------------------------------------------------------------
+test('营业中存档保留实际排单、加急与换岗状态，读档后不会重新掷需求', function () {
+  const s = newState(9191);
+  prepStarterStock(s);
+  const opened = Core.openShop(s);
+  assert.equal(opened.ok, true, opened.reason);
+  assert.equal(s.service.planStats.total, s.service.plan.length);
+
+  let order = null;
+  for (let i = 0; i < 400 && !order; i++) {
+    Core.tick(s, .1);
+    order = s.orders.find(o => o.status === 'queued') || null;
+  }
+  assert.ok(order, '应至少出现一张排队单');
+  assert.equal(Core.setOrderPriority(s, order.id, true).ok, true);
+  const planStats = JSON.parse(JSON.stringify(s.service.planStats));
+  const planIndex = s.service.planIndex;
+
+  const loaded = Core.sanitize(Core.serialize(s));
+  assert.ok(loaded);
+  assert.deepEqual(loaded.service.planStats, planStats, 'planStats 应原样保留');
+  assert.equal(loaded.service.planIndex, planIndex);
+  assert.equal(loaded.orders.find(o => o.id === order.id).priority, true, '加急需保留');
+
+  loaded.clock.paused = false;
+  Core.tick(loaded, 1);
+  assert.equal(loaded.service.planStats.total, planStats.total, '读档后不应重新掷需求');
+  assert.equal(loaded.service.planStats.walkinOrders, planStats.walkinOrders);
 });

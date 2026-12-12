@@ -428,73 +428,120 @@
     { id: 'staff_cap1', branch: 'business', name: '扩招许可', cost: 700, prereq: ['permit_staff'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap1'], staffSlots: 2 } },
     { id: 'staff_cap2', branch: 'business', name: '员工宿舍', cost: 1100, prereq: ['staff_cap1'], unlocks: { ingredients: [], drinks: [], flags: ['staffCap2'], staffSlots: 2 } },
     { id: 'platform_blue', branch: 'business', name: '小蓝外卖', cost: 900, prereq: [], unlocks: { ingredients: [], drinks: [], flags: ['platformBlue'] } },
-    { id: 'platform_yellow', branch: 'business', name: '小黄外卖', cost: 1400, prereq: ['platform_blue'], unlocks: { ingredients: [], drinks: [], flags: ['platformYellow'] } }
+    { id: 'platform_yellow', branch: 'business', name: '小黄外卖', cost: 1400, prereq: ['platform_blue'], unlocks: { ingredients: [], drinks: [], flags: ['platformYellow'] } },
+    // 店面环境：提升门店观感，影响客流、耐心、价格容忍、好评口碑与员工出杯效率。
+    { id: 'env_lamp1', branch: 'env', name: '暖光照明', cost: 360, prereq: [], unlocks: { ingredients: [], drinks: [], flags: [], env: { lighting: 1 } } },
+    { id: 'env_lamp2', branch: 'env', name: '灯带与招牌', cost: 820, prereq: ['env_lamp1'], unlocks: { ingredients: [], drinks: [], flags: [], env: { lighting: 1 } } },
+    { id: 'env_seat1', branch: 'env', name: '卡座区', cost: 420, prereq: [], unlocks: { ingredients: [], drinks: [], flags: [], env: { seating: 1 } } },
+    { id: 'env_seat2', branch: 'env', name: '动线改造', cost: 900, prereq: ['env_seat1'], unlocks: { ingredients: [], drinks: [], flags: [], env: { seating: 1 } } },
+    { id: 'env_plant1', branch: 'env', name: '绿植墙', cost: 380, prereq: [], unlocks: { ingredients: [], drinks: [], flags: [], env: { plants: 1 } } },
+    { id: 'env_plant2', branch: 'env', name: '艺术装饰', cost: 880, prereq: ['env_plant1'], unlocks: { ingredients: [], drinks: [], flags: [], env: { plants: 1 } } },
+    { id: 'env_music1', branch: 'env', name: '背景音响', cost: 400, prereq: [], unlocks: { ingredients: [], drinks: [], flags: [], env: { music: 1 } } },
+    { id: 'env_music2', branch: 'env', name: '歌单订阅', cost: 860, prereq: ['env_music1'], unlocks: { ingredients: [], drinks: [], flags: [], env: { music: 1 } } },
+    { id: 'env_design', branch: 'env', name: '整体环境设计', cost: 1400, prereq: ['env_lamp1', 'env_seat1', 'env_plant1', 'env_music1'], unlocks: { ingredients: [], drinks: [], flags: [], env: { lighting: 1, seating: 1, plants: 1, music: 1 } } }
   ];
 
   // ---------------------------------------------------------------------------
   // EQUIPMENT（7 条线 × 3 级）：effects 为每级增量，等级 0 = 未购买。
-  // brew: teaSlots/brewSpeed/teaQuality；pearl: toppingSlots/toppingSpeed/toppingYield/prepSpeed；
-  // foam: foamYield/foamSpeed/foamQuality；sealer: sealSpeed/sealQuality；
-  // fridge: shelfMult/batchSlots/batchQuality；station: stations/makeSpeed；
-  // bag: bagCapacity/deliverySpeed。
+  // key 必须与 core.equipmentEffects 的实现一致；UI 直接展示这些 effects。
+  // brew: teaSlots/brewSpeed；pearl: pearlBonus/pearlSpeed；
+  // foam: foamBonus/foamSpeed；sealer: sealSpeed/errorReduce；
+  // fridge: shelfMult；station: stations；bag: bagCapacity/deliverySpeed。
   // ---------------------------------------------------------------------------
   const EQUIPMENT = [
     {
       id: 'brew', name: '萃茶机',
       levels: [
-        { cost: 800, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 3 } },
-        { cost: 1800, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 3 } },
-        { cost: 3500, effects: { teaSlots: 1, brewSpeed: 0.10, teaQuality: 4 } }
+        { cost: 800, effects: { teaSlots: 1, brewSpeed: 0.10 } },
+        { cost: 1800, effects: { teaSlots: 1, brewSpeed: 0.10 } },
+        { cost: 3500, effects: { teaSlots: 1, brewSpeed: 0.10 } }
       ]
     },
     {
       id: 'pearl', name: '珍珠锅',
       levels: [
-        { cost: 600, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 1, prepSpeed: 0.05 } },
-        { cost: 1400, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 1, prepSpeed: 0.05 } },
-        { cost: 2800, effects: { toppingSlots: 1, toppingSpeed: 0.10, toppingYield: 2, prepSpeed: 0.10 } }
+        { cost: 600, effects: { pearlBonus: 2, pearlSpeed: 0.10 } },
+        { cost: 1400, effects: { pearlBonus: 2, pearlSpeed: 0.10 } },
+        { cost: 2800, effects: { pearlBonus: 2, pearlSpeed: 0.10 } }
       ]
     },
     {
       id: 'foam', name: '奶盖机',
       levels: [
-        { cost: 700, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 2 } },
-        { cost: 1600, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 2 } },
-        { cost: 3200, effects: { foamYield: 1, foamSpeed: 0.10, foamQuality: 3 } }
+        { cost: 700, effects: { foamBonus: 2, foamSpeed: 0.10 } },
+        { cost: 1600, effects: { foamBonus: 2, foamSpeed: 0.10 } },
+        { cost: 3200, effects: { foamBonus: 2, foamSpeed: 0.10 } }
       ]
     },
     {
       id: 'sealer', name: '封口机',
       levels: [
-        { cost: 500, effects: { sealSpeed: 0.15, sealQuality: 2 } },
-        { cost: 1200, effects: { sealSpeed: 0.15, sealQuality: 2 } },
-        { cost: 2400, effects: { sealSpeed: 0.15, sealQuality: 3 } }
+        { cost: 500, effects: { sealSpeed: 0.15, errorReduce: 0.05 } },
+        { cost: 1200, effects: { sealSpeed: 0.15, errorReduce: 0.05 } },
+        { cost: 2400, effects: { sealSpeed: 0.15, errorReduce: 0.05 } }
       ]
     },
     {
       id: 'fridge', name: '冷柜',
       levels: [
-        { cost: 900, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 1 } },
-        { cost: 2000, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 1 } },
-        { cost: 4000, effects: { shelfMult: 0.25, batchSlots: 2, batchQuality: 2 } }
+        { cost: 900, effects: { shelfMult: 0.40 } },
+        { cost: 2000, effects: { shelfMult: 0.40 } },
+        { cost: 4000, effects: { shelfMult: 0.40 } }
       ]
     },
     {
       id: 'station', name: '制作工位',
       levels: [
-        { cost: 1200, effects: { stations: 1, makeSpeed: 0.10 } },
-        { cost: 2600, effects: { stations: 1, makeSpeed: 0.10 } },
-        { cost: 5200, effects: { stations: 1, makeSpeed: 0.15 } }
+        { cost: 1200, effects: { stations: 1 } },
+        { cost: 2600, effects: { stations: 1 } },
+        { cost: 5200, effects: { stations: 1 } }
       ]
     },
     {
       id: 'bag', name: '外卖保温箱',
       levels: [
-        { cost: 500, effects: { bagCapacity: 2, deliverySpeed: 0.10 } },
-        { cost: 1100, effects: { bagCapacity: 2, deliverySpeed: 0.10 } },
-        { cost: 2200, effects: { bagCapacity: 3, deliverySpeed: 0.15 } }
+        { cost: 500, effects: { bagCapacity: 1, deliverySpeed: 0.12 } },
+        { cost: 1100, effects: { bagCapacity: 1, deliverySpeed: 0.12 } },
+        { cost: 2200, effects: { bagCapacity: 1, deliverySpeed: 0.12 } }
       ]
     }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // LOCATIONS（3 个位置）：当前店搬迁与连锁分店共用。
+  // rent 为每日房租；demandMult 为客流倍率；priceTolerance 为价格容忍度；
+  // relocateCost 为搬迁押金/改造；branchCost 为开分店的一次性投入。
+  // ---------------------------------------------------------------------------
+  const LOCATIONS = [
+    {
+      id: 'alley', name: '街角小店', short: '街角', desc: '社区街角，租金低，客流稳定。',
+      rent: 150, demandMult: 1.0, priceTolerance: 0,
+      relocateCost: 0, minDay: 1, minRep: 0,
+      branchCost: 4000, branchStaff: 1
+    },
+    {
+      id: 'community', name: '社区临街店', short: '社区', desc: '成熟社区主街，客流比街角高约五成，租金也更高。',
+      rent: 280, demandMult: 1.5, priceTolerance: 0.02,
+      relocateCost: 2500, minDay: 3, minRep: 65,
+      branchCost: 9000, branchStaff: 2
+    },
+    {
+      id: 'mall', name: '商场档口', short: '商场', desc: '商场负一层档口，客流和价格容忍度最高，租金压力也最大。',
+      rent: 650, demandMult: 2.2, priceTolerance: 0.05,
+      relocateCost: 12000, minDay: 8, minRep: 82,
+      branchCost: 24000, branchStaff: 3
+    }
+  ];
+
+  // ---------------------------------------------------------------------------
+  // ENVIRONMENT（4 项门店环境）：等级来自研发节点 unlocks.env，最高 3 级。
+  // 效果：客流 / 耐心 / 价格容忍 / 好评口碑 / 员工出杯速度。
+  // ---------------------------------------------------------------------------
+  const ENVIRONMENT = [
+    { id: 'lighting', name: '灯光氛围', glyph: '灯', desc: '暖光让店更好看，好评更容易积累。', effect: '好评口碑增益 +2%/级', color: '#f2b441' },
+    { id: 'seating', name: '座位与动线', glyph: '座', desc: '坐得下、走得顺，客人愿意多等一会儿。', effect: '客流 +3%/级，耐心 +4%/级', color: '#8fb56f' },
+    { id: 'plants', name: '绿植与装饰', glyph: '植', desc: '好看的店能卖更贵，涨价空间更大。', effect: '价格容忍 +3%/级', color: '#5c8f55' },
+    { id: 'music', name: '背景音乐', glyph: '音', desc: '节奏舒服，店员出杯更顺手。', effect: '出杯速度 +2%/级', color: '#b07fd1' }
   ];
 
   // ---------------------------------------------------------------------------
@@ -513,11 +560,11 @@
   // platformFee, quota, days, cost, fixedTraffic
   // ---------------------------------------------------------------------------
   const CAMPAIGNS = [
-    { id: 'second_half', name: '第二杯半价', desc: '同款第二杯半价，吸引结伴客', channel: 'walkin', orderBoost: 0.25, avgPriceMult: 0.88, platformFee: 0, quota: 20, days: 3, cost: 0, fixedTraffic: 8 },
-    { id: 'student_combo', name: '学生套餐', desc: '凭学生证套餐立减，午后客流增加', channel: 'walkin', orderBoost: 0.20, avgPriceMult: 0.85, platformFee: 0, quota: 40, days: 4, cost: 120, fixedTraffic: 10 },
-    { id: 'delivery_coupon', name: '外卖满减', desc: '外卖平台满减券，配送单增加', channel: 'delivery', orderBoost: 0.30, avgPriceMult: 0.82, platformFee: 3, quota: 60, days: 5, cost: 180, fixedTraffic: 12 },
-    { id: 'groupbuy_deal', name: '团购套餐', desc: '团购平台限时套餐，集中出单', channel: 'groupbuy', orderBoost: 0.35, avgPriceMult: 0.80, platformFee: 2, quota: 50, days: 5, cost: 220, fixedTraffic: 15 },
-    { id: 'opening_event', name: '开业酬宾', desc: '开业前三天全场折扣，快速积累口碑', channel: 'walkin', orderBoost: 0.50, avgPriceMult: 0.75, platformFee: 0, quota: 30, days: 2, cost: 300, fixedTraffic: 25 }
+    { id: 'second_half', name: '第二杯半价', desc: '同款第二杯半价；活动单统一让利，吸引结伴客', channel: 'walkin', orderBoost: 0.25, avgPriceMult: 0.88, platformFee: 0, quota: 20, days: 3, cost: 0, fixedTraffic: 8 },
+    { id: 'student_combo', name: '学生套餐', desc: '凭学生证套餐立减，吸引学生客', channel: 'walkin', orderBoost: 0.20, avgPriceMult: 0.85, platformFee: 0, quota: 40, days: 4, cost: 120, fixedTraffic: 10 },
+    { id: 'delivery_coupon', name: '外卖满减', desc: '外卖平台满减券，配送单增加', channel: 'delivery', orderBoost: 0.30, avgPriceMult: 0.82, platformFee: 3, quota: 60, days: 5, cost: 180, fixedTraffic: 0 },
+    { id: 'groupbuy_deal', name: '团购套餐', desc: '团购平台限时套餐，带来额外团购单', channel: 'groupbuy', orderBoost: 0.35, avgPriceMult: 0.80, platformFee: 2, quota: 50, days: 5, cost: 220, fixedTraffic: 0 },
+    { id: 'opening_event', name: '开业酬宾', desc: '开业前两天全场折扣，快速积累口碑', channel: 'walkin', orderBoost: 0.50, avgPriceMult: 0.75, platformFee: 0, quota: 30, days: 2, cost: 300, fixedTraffic: 25 }
   ];
 
   // ---------------------------------------------------------------------------
@@ -539,12 +586,12 @@
   const EVENTS = [
     { id: 'payday', name: '发薪日', desc: '发薪日顾客更舍得花钱', demandAdd: 6, budgetMult: 1.20, type: 'budget' },
     { id: 'school_festival', name: '校园庆典', desc: '校园活动带来一波学生客流', demandAdd: 12, budgetMult: 0.90, type: 'demand' },
-    { id: 'blogger_visit', name: '探店博主', desc: '博主到店打卡，口碑与客流小幅上升', demandAdd: 4, budgetMult: 1.10, type: 'reputation' },
+    { id: 'blogger_visit', name: '探店博主', desc: '博主到店打卡，好评更容易积累口碑', demandAdd: 4, budgetMult: 1.10, repMult: 1.6, type: 'reputation' },
     { id: 'rival_open', name: '隔壁新店', desc: '隔壁新店抢走部分客流', demandAdd: -8, budgetMult: 0.95, type: 'demand' },
-    { id: 'ingredient_sale', name: '原料促销', desc: '供货商促销，今日备料成本下降', demandAdd: 0, budgetMult: 1.00, type: 'cost' },
-    { id: 'platform_groupbuy', name: '平台团购', desc: '外卖平台团购活动带来集中订单', demandAdd: 8, budgetMult: 0.85, type: 'platform' },
+    { id: 'ingredient_sale', name: '原料促销', desc: '供货商促销，今日备料成本下降', demandAdd: 0, budgetMult: 1.00, costMult: 0.8, type: 'cost' },
+    { id: 'platform_groupbuy', name: '平台团购', desc: '外卖平台团购活动带来集中订单', demandAdd: 8, budgetMult: 0.85, platformMult: 1.6, type: 'platform' },
     { id: 'weekend_market', name: '周末市集', desc: '周末市集带来逛街客流', demandAdd: 10, budgetMult: 1.05, type: 'demand' },
-    { id: 'cold_snap', name: '气温骤变', desc: '气温骤变更多人点热饮', demandAdd: -3, budgetMult: 1.00, type: 'weather' }
+    { id: 'cold_snap', name: '气温骤变', desc: '气温骤变更多人点热饮', demandAdd: -3, budgetMult: 1.00, tagBias: [{ tag: 'warm', mult: 1.25 }, { tag: 'iced', mult: 0.85 }], type: 'weather' }
   ];
 
   // ---------------------------------------------------------------------------
@@ -558,11 +605,22 @@
     prepStart: 480,
     openMinute: 600,
     closeMinute: 1200,
+    // 顾客耐心统一用游戏分钟：普通客 40–65 分钟，VIP 30–50 分钟；
+    // 外卖交付窗口 60 分钟。显示与计算都用分钟，不再混用真实秒。
+    patience: {
+      walkin: [40, 65],
+      vip: [30, 50],
+      deliveryMinutes: 60
+    },
+    // 打烊前 N 分钟停止接单；20:00 后进入「收尾」，剩余的单一律做完再打烊（最多再等 closeGraceMin 分钟）。
+    lastOrderBeforeClose: 10,
+    closeGraceMin: 60,
     prepLatePenalty: 0.03,
     prepLatePenaltyStepMin: 10,
     prepLatePenaltyMax: 0.30,
     serviceSeconds: 300,
-    maxDebtLoans: 4,
+    // 0 = 不设笔数上限：日结现金为负时按缺口继续借，直到现金转正。
+    maxDebtLoans: 0,
     loanAmount: 500,
     loanInterest: 0.05,
     // 常备成本（不进 INGREDIENTS）
@@ -582,6 +640,16 @@
       walkinBase: 12,
       walkinPerDay: 1.35,
       starTrafficWeight: 4,
+      // 每天实际客流围绕预测值上下波动；口碑越高，区间越窄（见 core.demandVariance）。
+      variance: 0.16,
+      // 日内节奏：段内权重越大，订单越密。区间覆盖开门到最后点单时间。
+      curve: [
+        { start: 600,  end: 690,  label: '早市',   weight: 0.6 },
+        { start: 690,  end: 810,  label: '午市',   weight: 1.7 },
+        { start: 810,  end: 930,  label: '午后',   weight: 0.7 },
+        { start: 930,  end: 1080, label: '下午茶', weight: 1.3 },
+        { start: 1080, end: 1190, label: '晚市',   weight: 0.6 }
+      ],
       weekdayMult: 1.0,
       weekendMult: 1.25,
       weekendDays: [0, 6],
@@ -589,18 +657,27 @@
       groupbuyOrderWeight: 0.6,
       deliveryBaseOrders: 6,
       deliveryMenuWeight: 0.4,
-      deliveryRatingWeight: 1.0
+      deliveryRatingWeight: 1.0,
+      // 菜单宽度：在售超过 menuBreadthFree 款后，每多一款多带 menuBreadthPerDrink 客流（封顶 menuBreadthMax）。
+      menuBreadthFree: 4,
+      menuBreadthPerDrink: 0.03,
+      menuBreadthMax: 0.25,
+      // 新品：研发解锁后 noveltyDays 天内额外带客，且更容易被点。
+      noveltyDays: 3,
+      noveltyTrafficPerDrink: 0.02,
+      noveltyTrafficMax: 0.10,
+      noveltyWeightMult: 1.6
     },
     // 定价→转化
     pricing: {
       conversionBase: 1.15,
       conversionPriceWeight: 0.45,
       conversionStarWeight: 0.04,
-      conversionMenuWeight: 0.01,
+      conversionMenuWeight: 0.02,
       conversionMenuFree: 4,
-      conversionMenuMax: 0.08,
+      conversionMenuMax: 0.15,
       conversionMin: 0.25,
-      conversionMax: 1.20
+      conversionMax: 1.35
     },
     // 评价 / 小费 / 口碑
     review: {
@@ -616,8 +693,13 @@
       tipHigh: 3,
       tipMid: 2,
       tipLow: 1,
-      vipTipMult: 2
+      vipTipMult: 2,
+      // 玩家亲手做出的正确杯：评分 +2、堂食小费 +1。
+      handmadeBonus: 2,
+      handmadeTip: 1
     },
+    // 营业中操作：同时最多加急的订单数；单日排单上限（防止 UI/模拟被极端活动拖垮）。
+    service: { maxPriority: 2, maxPlan: 200 },
     // 员工
     staff: {
       max: 6,
@@ -666,9 +748,10 @@
       creditLimit: 16000,
       maxLoans: 3,
       offers: [
-        { id: 'small', name: '小额周转', amount: 2000, termDays: 7, rate: 0.03 },
-        { id: 'business', name: '经营贷', amount: 5000, termDays: 14, rate: 0.06 },
-        { id: 'expand', name: '扩张贷', amount: 8000, termDays: 21, rate: 0.09 }
+        // 短期周转按 7/14/21 天收取 0.5%/1%/1.5% 手续费，约合年化 26%。
+        { id: 'small', name: '小额周转', amount: 2000, termDays: 7, rate: 0.005 },
+        { id: 'business', name: '经营贷', amount: 5000, termDays: 14, rate: 0.01 },
+        { id: 'expand', name: '扩张贷', amount: 8000, termDays: 21, rate: 0.015 }
       ],
       overduePenalty: 0.03,
       overdueDays: 3
@@ -722,7 +805,7 @@
     ICE: { none: '去冰', less: '少冰', normal: '正常冰', more: '多冰' },
     SIZE: { '中杯': '中杯', '大杯': '大杯' },
     CATEGORY: { tea: '茶底', milk: '奶基', foam: '奶盖', syrup: '糖浆', topping: '小料', fruit: '水果' },
-    BRANCH: { ingredient: '原料研发', menu: '菜单研发', business: '经营研发' },
+    BRANCH: { ingredient: '原料研发', menu: '菜单研发', business: '经营研发', env: '店面环境' },
     RESEARCH: RESEARCH.reduce(function (map, node) { map[node.id] = node.name; return map; }, {}),
     EQUIPMENT: EQUIPMENT.reduce(function (map, line) { map[line.id] = line.name; return map; }, {})
   };
@@ -732,6 +815,8 @@
     DRINKS: DRINKS,
     RESEARCH: RESEARCH,
     EQUIPMENT: EQUIPMENT,
+    LOCATIONS: LOCATIONS,
+    ENVIRONMENT: ENVIRONMENT,
     STAFF_ROLES: STAFF_ROLES,
     CAMPAIGNS: CAMPAIGNS,
     WEATHERS: WEATHERS,

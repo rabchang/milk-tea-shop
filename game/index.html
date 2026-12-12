@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>半糖日常 2.0 · 街角奶茶店</title>
-<meta name="description" content="半糖日常 2.0：备料、研发、定价、团购、手工做茶、员工流水线与外卖的奶茶店经营游戏。">
+<title>半糖日常 2.1 · 街角奶茶店</title>
+<meta name="description" content="半糖日常 2.1：备料、研发、定价、团购、手工做茶、员工流水线、外卖、选址与连锁的奶茶店经营游戏。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f2b441'/%3E%3Cpath d='M9 11h14l-2 14H11Z' fill='%23fff6e7' stroke='%232a2118' stroke-width='2'/%3E%3Cpath d='M16 9V5' stroke='%232a2118' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="styles/game.css">
@@ -48,7 +48,7 @@
 </svg>
 
 <header class="flowbar" id="flowbar" hidden>
-  <div class="flow-brand">半糖日常 <em>2.0</em></div>
+  <div class="flow-brand">半糖日常 <em>2.1</em></div>
   <ol class="flow-steps" id="flow-steps">
     <li data-step="prep"><b>1</b><span>准备</span></li>
     <li data-step="service"><b>2</b><span>营业</span></li>
@@ -63,7 +63,7 @@
 <header class="hud" id="hud" hidden>
   <div class="brand">
     <span class="brand-mark"><svg class="ic"><use href="#i-cup"/></svg></span>
-    <span class="brand-text"><b id="brand-name">半糖日常</b><small>街角奶茶店 2.0</small></span>
+    <span class="brand-text"><b id="brand-name">半糖日常</b><small id="brand-sub">街角奶茶店 2.1</small></span>
   </div>
   <div class="hud-divider"></div>
   <div class="day-chip">
@@ -77,6 +77,11 @@
   </div>
   <div class="hud-actions">
     <span class="hud-phase" id="hud-phase">准备中</span>
+    <div class="speed-control" id="speed-control" role="group" aria-label="游戏速度">
+      <button class="speed-btn is-active" type="button" data-speed="1" aria-pressed="true" title="1 倍速">1×</button>
+      <button class="speed-btn" type="button" data-speed="2" aria-pressed="false" title="2 倍速">2×</button>
+      <button class="speed-btn" type="button" data-speed="4" aria-pressed="false" title="4 倍速">4×</button>
+    </div>
     <button class="icon-btn" type="button" id="btn-pause" aria-label="暂停" title="暂停" hidden>
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
     </button>
@@ -91,7 +96,7 @@
       <div class="title-copy">
         <span class="title-kicker">15 天 · 从一家街角小店开始</span>
         <h1 class="title-h1">半糖<span class="hl">日常</span></h1>
-        <p class="title-en">HALF SUGAR DAYS · 2.0</p>
+        <p class="title-en">HALF SUGAR DAYS · 2.1</p>
         <p class="title-sub">茶要现泡，珍珠要现煮。<br>定价、雇人、送外卖，都由你说了算。</p>
         <div class="title-actions">
           <button class="btn btn-primary btn-lg" type="button" id="btn-new">新开一家 <svg class="ic" style="width:16px;height:16px"><use href="#i-arrow"/></svg></button>
@@ -113,7 +118,7 @@
         <span class="floaty f3">♥</span>
         <div class="hero-frame"><div class="scene-mount" aria-hidden="true"></div></div>
         <div class="hero-sticker">今日营业中</div>
-        <div class="hero-caption"><b>半糖日常 2.0</b>街角小店，今日营业中。</div>
+        <div class="hero-caption"><b>半糖日常 2.1</b>街角小店，今日营业中。</div>
       </div>
     </div>
   </section>
@@ -123,6 +128,7 @@
     <div class="world-grid">
       <div class="stage-card" id="stage-card">
         <div class="scene-mount" aria-hidden="true"></div>
+        <div class="scene-live" id="scene-live" aria-hidden="true"></div>
         <div class="stage-top">
           <span class="scene-tag" id="stage-tag">准备中</span>
           <span class="stage-weather" id="stage-weather"><i class="sun-dot"></i> 晴 · 24°</span>
@@ -163,7 +169,7 @@
         </div>
       </div>
     </div>
-    <footer class="world-footer" id="world-footer">半糖日常 2.0 · 街角小店，明天见。</footer>
+    <footer class="world-footer" id="world-footer">半糖日常 2.1 · 街角小店，明天见。</footer>
   </section>
 
   <!-- ================= 日结 ================= -->
@@ -194,12 +200,12 @@
       <button class="icon-btn modal-close" type="button" data-close-help aria-label="关闭玩法说明"><svg class="ic"><use href="#i-close"/></svg></button>
     </header>
     <div class="help-steps">
-      <div class="help-step"><span class="help-num">1</span><div><b>备料</b><p>茶要现泡，珍珠要现煮。起锅看时机，备多了会剩，备少了会缺。</p></div></div>
+      <div class="help-step"><span class="help-num">1</span><div><b>备料</b><p>茶要现泡，珍珠要现煮。起锅看时机，备多了会剩，备少了会缺。天气和事件会影响客人点什么；预计订单是区间，口碑越高越准。</p></div></div>
       <div class="help-step"><span class="help-num">2</span><div><b>菜单、定价、宣传、研发</b><p>定价、团购、研发、设备、店员、外卖平台，都在开门前打理。</p></div></div>
-      <div class="help-step"><span class="help-num">3</span><div><b>营业 · 做茶</b><p>照小票做茶。做错也能出杯，只是客人未必满意。忙不过来就交给店员。</p></div></div>
+      <div class="help-step"><span class="help-num">3</span><div><b>营业 · 做茶</b><p>照小票做茶。做错也能出杯，只是客人未必满意。忙不过来可以给员工换岗、给订单加急；缺料时可以告诉客人售罄。亲手做的正确杯有额外小费。</p></div></div>
       <div class="help-step"><span class="help-num">4</span><div><b>打烊 · 日结</b><p>处理剩料，付工资房租，看看今天赚没赚。15 天后结算评级。</p></div></div>
     </div>
-    <p class="help-note">品牌与产品只作灵感参考，不使用真实 Logo。按 P 暂停。</p>
+    <p class="help-note">品牌与产品只作灵感参考，不使用真实 Logo。按 P 暂停；顶部 1×/2×/4× 可调节游戏速度。</p>
     <div class="help-actions"><button class="btn btn-primary" type="button" data-close-help>开始吧</button></div>
   </div>
 </div>

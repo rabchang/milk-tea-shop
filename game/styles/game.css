@@ -1,5 +1,5 @@
 /* =========================================================
-   半糖日常 2.0 · shell / chrome
+   鍗婄硸鏃ュ父 2.0 路 shell / chrome
    Base tokens, title, HUD, shop stage and work card come from
    the one-day prototype styles.css. This file only adds the
    full-game shell and integration hooks.
@@ -61,4 +61,65 @@
   .hud-time { font-size: 14px; }
   .stage-card { height: 270px; }
   .work-body { padding: 10px 11px 12px; }
+}
+
+/* ---------- 左侧店景实时层 ---------- */
+.scene-live { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
+.scene-live .scene-sky { position:absolute; inset:0; opacity:.22; mix-blend-mode:multiply; transition:opacity .4s; }
+.scene-sky.is-morning { background:linear-gradient(180deg,#ffe1a8 0%,rgba(255,225,168,0) 62%); }
+.scene-sky.is-noon { background:linear-gradient(180deg,#fff7d6 0%,rgba(255,247,214,0) 55%); opacity:.16; }
+.scene-sky.is-evening { background:linear-gradient(180deg,#ffbe86 0%,rgba(255,150,90,.35) 55%,rgba(255,150,90,0) 80%); }
+.scene-sky.is-night { background:linear-gradient(180deg,#3f4f6b 0%,rgba(63,79,107,.42) 60%,rgba(63,79,107,0) 85%); opacity:.34; }
+.scene-fx { position:absolute; left:6%; top:21%; width:34%; height:33%; overflow:hidden; border-radius:9px; opacity:.9; }
+.scene-fx i { position:absolute; display:block; }
+.scene-fx.is-rain i { left:calc((var(--i) * 17%) - 10%); top:-40%; width:2px; height:26px; border-radius:2px; background:linear-gradient(180deg,rgba(255,255,255,0),#eaf6ff); animation:sceneRain 1.2s linear infinite; animation-delay:calc(var(--i) * -.11s); }
+.scene-fx.is-cold i { left:calc((var(--i) * 13%) - 4%); top:-12%; width:6px; height:6px; border-radius:50%; background:#fff; opacity:.9; animation:sceneSnow 4.2s linear infinite; animation-delay:calc(var(--i) * -.3s); }
+.scene-fx.is-heat i { left:calc((var(--i) * 24%) + 4%); bottom:8%; width:26%; height:26%; border-radius:50%; background:radial-gradient(circle,rgba(255,183,94,.55),rgba(255,183,94,0) 70%); animation:sceneShimmer 3.4s ease-in-out infinite; animation-delay:calc(var(--i) * -.6s); }
+.scene-fx.is-sunny i { left:22%; top:18%; width:52%; height:52%; border-radius:50%; background:radial-gradient(circle,rgba(255,224,130,.85),rgba(255,224,130,0) 70%); }
+.scene-fx.is-cloudy i { left:calc((var(--i) * 26%) + 8%); top:calc(22% + var(--i) * 6%); width:30%; height:14%; border-radius:50%; background:rgba(255,255,255,.65); }
+@keyframes sceneRain { 0% { transform:translateY(-10%); } 100% { transform:translateY(360%); } }
+@keyframes sceneSnow { 0% { transform:translateY(-10%) translateX(0); } 100% { transform:translateY(330%) translateX(14px); } }
+@keyframes sceneShimmer { 0%,100% { transform:translateY(0) scale(1); opacity:.5; } 50% { transform:translateY(-6px) scale(1.12); opacity:.85; } }
+
+.scene-live-stats { position:absolute; left:50%; bottom:54px; transform:translateX(-50%); display:flex; flex-wrap:wrap; justify-content:center; gap:4px; max-width:72%; }
+.scene-live-stats span { padding:2px 7px; border:1px solid rgba(42,33,24,.25); border-radius:999px; background:rgba(255,253,248,.82); font-size:8.5px; font-weight:800; color:#6b5543; }
+.scene-live-stats b { color:var(--ink); }
+.scene-live-stats .is-warn { background:#ffe9ee; border-color:#e8b7c7; color:#a23a52; }
+
+.scene-guests { position:absolute; left:3%; bottom:27%; display:flex; align-items:flex-end; gap:7px; }
+.scene-guest { display:flex; flex-direction:column; align-items:center; gap:1px; width:58px; padding:3px 3px 4px; border:2px solid var(--ink); border-radius:12px; background:rgba(255,253,248,.92); box-shadow:2px 2px 0 var(--ink); animation:sceneGuestIn .35s ease-out; }
+.scene-guest-avatar { display:block; width:30px; height:30px; border-radius:8px; overflow:hidden; background:#fff; }
+.scene-guest-avatar svg { width:100%; height:100%; display:block; }
+.scene-guest b { font-size:8px; line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.scene-guest em { font-style:normal; font-size:7px; color:#a23a52; font-weight:800; }
+.scene-guest.is-vip { border-color:#b8860b; box-shadow:2px 2px 0 #b8860b; }
+@keyframes sceneGuestIn { from { transform:translateY(8px); opacity:0; } to { transform:translateY(0); opacity:1; } }
+
+.scene-crew { position:absolute; right:3%; bottom:40%; display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+.scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:1.5px solid var(--ink); border-radius:999px; background:rgba(255,253,248,.9); font-size:7.5px; font-weight:800; color:#6b5543; }
+.scene-crew-dot { width:6px; height:6px; border-radius:50%; background:var(--mint); }
+.scene-crew-chip.is-tired .scene-crew-dot { background:#e89176; }
+.scene-stamina { display:block; width:26px; height:4px; border-radius:2px; background:#e6d6c2; overflow:hidden; position:relative; }
+.scene-stamina::after { content:""; position:absolute; inset:0; width:var(--v,100%); background:var(--mint); }
+.scene-crew-chip.is-tired .scene-stamina::after { background:#e89176; }
+
+.scene-deco-row { position:absolute; left:14px; bottom:56px; display:flex; gap:4px; flex-wrap:wrap; max-width:60%; }
+.scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; border:1.5px solid var(--ink); font-size:8px; font-weight:900; background:#fff; box-shadow:1px 1px 0 var(--ink); }
+.scene-deco.is-plant { background:#e4f2df; }
+.scene-deco.is-lamp { background:#fff4d9; }
+.scene-deco.is-seat { background:#fde9c9; }
+.scene-deco.is-note { background:#f0e6ff; }
+.stage-card[data-weather="sunny"] .scene-svg .rain,
+.stage-card[data-weather="cloudy"] .scene-svg .rain,
+.stage-card[data-weather="heat"] .scene-svg .rain,
+.stage-card[data-weather="cold"] .scene-svg .rain { display:none; }
+
+@media (max-width: 720px) {
+  .scene-live-stats { bottom:42px; left:50%; gap:3px; max-width:88%; }
+  .scene-live-stats span { font-size:7px; padding:1px 5px; }
+  .scene-guests { left:2%; bottom:24%; gap:4px; }
+  .scene-guest { width:46px; padding:2px; }
+  .scene-guest-avatar { width:24px; height:24px; }
+  .scene-crew { display:none; }
+  .scene-deco-row { left:9px; bottom:44px; }
 }

@@ -122,6 +122,15 @@
     setPaused(!state.clock.paused);
   }
 
+  function setSpeed(speed) {
+    if (!state) return;
+    const value = [1, 2, 4].includes(Number(speed)) ? Number(speed) : 1;
+    state.settings = state.settings || {};
+    state.settings.speed = value;
+    render(true);
+    save(true);
+  }
+
   function newGame() {
     if (checkSave() && !window.confirm('已有一份存档，新开一家会覆盖它。继续吗？')) return;
     try {
@@ -187,7 +196,9 @@
     if (state.phase === 'prep' || state.phase === 'service') {
       if (!state.clock.paused) {
         try {
-          const result = core().tick(state, 0.1);
+          const speed = [1, 2, 4].includes(Number(state.settings && state.settings.speed))
+            ? Number(state.settings.speed) : 1;
+          const result = core().tick(state, 0.1 * speed);
           if (result && result.events) {
             for (const ev of result.events) {
               if (ev.type === 'phase' && ev.phase) {
@@ -211,6 +222,9 @@
     $('#btn-home')?.addEventListener('click', goHome);
     $('#btn-pause')?.addEventListener('click', togglePause);
     $('#btn-pause-head')?.addEventListener('click', togglePause);
+    $$('#speed-control [data-speed]').forEach(btn => {
+      btn.addEventListener('click', () => setSpeed(Number(btn.getAttribute('data-speed'))));
+    });
     $('#btn-resume')?.addEventListener('click', () => setPaused(false));
     $('#pause-screen')?.addEventListener('click', e => { if (e.target === $('#pause-screen')) setPaused(false); });
     $('#btn-help')?.addEventListener('click', openHelp);
@@ -225,11 +239,6 @@
       if (e.key.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if ($('#help-mask') && !$('#help-mask').hidden) return;
         if (['prep', 'service'].includes(state?.phase)) { e.preventDefault(); togglePause(); }
-      }
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && state && ['prep', 'service'].includes(state.phase) && !state.clock.paused) {
-        setPaused(true, '你离开了，时间也停住了。');
       }
     });
     window.addEventListener('error', e => showError(e.message || '未知错误'));
@@ -258,6 +267,7 @@
         save: (force = true) => save(force),
         toast,
         setPaused,
+        setSpeed,
         render,
         newGame,
         continueGame
