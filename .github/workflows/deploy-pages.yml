@@ -27,10 +27,7 @@ jobs:
       - name: Collect static site
         run: |
           mkdir -p _site
-          cp game/index.html _site/
-          cp game/styles.css _site/
-          cp -r game/styles _site/styles
-          cp -r game/js _site/js
+          rsync -a --exclude tests --exclude tools --exclude docs --exclude screenshots game/ _site/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
