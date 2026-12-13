@@ -92,6 +92,9 @@
   const TEMP_SKILL_MAX = clamp(num(B.staff && B.staff.tempSkillMax, 4), TEMP_SKILL_MIN, 5);
   const AUTO_PREP_BELOW = Math.max(1, num(B.staff && B.staff.autoPrepBelow, 3));
   const AUTO_PREP_BATCHES = clamp(num(B.staff && B.staff.autoPrepBatches, 1), 1, 3);
+  // 出杯速度：单杯秒数 = 工序量 × MAKE_WORKLOAD_SECONDS ÷ 熟练度 ÷ 设备 ÷ 环境 × 疲劳。
+  const MAKE_WORKLOAD_SECONDS = Math.max(.05, num(B.staff && B.staff.makeWorkloadSeconds, .6));
+  const MAKE_MIN_SECONDS = Math.max(.2, num(B.staff && B.staff.makeMinSeconds, 1.2));
   const STATIONS = ['tea', 'pearl', 'steam', 'fruit', 'foam'];
   const STATION_NAMES = { tea:'茶炉', pearl:'珍珠锅', steam:'蒸锅', fruit:'水果台', foam:'奶盖台' };
   const MILK_IDS = ['fresh', 'thick', 'coconut', 'oat'];
@@ -1975,16 +1978,6 @@
     state.bank.loans = remaining;
     return { repaid: Math.round(repaid * 100) / 100, overdue, interest: Math.round(interest * 100) / 100 };
   }
-  function makeComplexity(target) {
-    let n = 0;
-    if (target.tea) n++;
-    if (target.milk) n++;
-    if (target.foam) n++;
-    if (target.fruit) n++;
-    n += asArray(target.toppings).length;
-    if (target.syrup) n++;
-    return clamp(.82 + n * .07, .82, 1.3);
-  }
   // 单杯工作量：不同配料的工序不同（水果/奶盖最费时间，茶底/奶基次之，大杯与加料再加时）。
   function cupWorkload(target) {
     const t = target || {};
@@ -2006,7 +1999,7 @@
     const fatigue = stamina < 20 ? 1.3 : stamina < 40 ? 1.15 : 1;
     const skillFactor = .55 + skill * .09; // 1 级 0.64 → 5 级 1.0
     const envSpeed = envEffects(state).staffSpeed;
-    return Math.max(2.2, cupWorkload(order.targetCup) * 1.35 / skillFactor / eff.sealSpeed / envSpeed * fatigue);
+    return Math.max(MAKE_MIN_SECONDS, cupWorkload(order.targetCup) * MAKE_WORKLOAD_SECONDS / skillFactor / eff.sealSpeed / envSpeed * fatigue);
   }
   // 店长（管理岗）：管理熟练度每升 1 级，各项加成线性增加；不在管理岗就不生效。
   function managerSkill(state) {

@@ -706,10 +706,10 @@
       candidateCount: 3,
       statMin: 1,
       statMax: 5,
-      makeBaseSeconds: 30,
-      complexityMin: 0.8,
-      complexityMax: 1.3,
-      sealSpeedMin: 0.75,
+      // 单杯制作时间（真实秒）＝ 工序量 × makeWorkloadSeconds ÷ 熟练度 ÷ 封口机 ÷ 音乐 × 疲劳。
+      // 调小整体加快；0.6 时 3 级制茶师做一杯约 3–6 秒（顾客最短耐心为 20 秒）。
+      makeWorkloadSeconds: 0.6,
+      makeMinSeconds: 1.2,
       errorBase: 0.20,
       errorAccuracyWeight: 0.035,
       errorMin: 0.01,
