@@ -1,5 +1,5 @@
 /* =========================================================
-   半糖日常 2.0 · 营业 / 打烊 / 日结 / 结局 UI 样式
+   半糖日常 2.2 · 营业 / 打烊 / 日结 / 结局 UI 样式
    只服务 game/js/ui/service.js 与 game/js/ui/closing.js。
    基础变量、按钮、卡片、小票、制作台等复用 styles.css；这里补
    自有类与响应式，保证 1440 / 390 宽度下无横向溢出。
@@ -761,6 +761,9 @@
 .svc-prep-ing-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .svc-prep-ing-main b { font-size:10.5px; }
 .svc-prep-ing-main span { font-size:10.5px; color: var(--ink-3); }
+/* 补料时的保质期倒计时：快过期变红加粗，正常显示为灰 */
+.svc-prep-ing-main span .is-warn { color: #a23a52; font-weight: 700; }
+.svc-prep-ing-main span .is-muted { color: var(--ink-3); }
 .svc-prep-ing-actions { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; justify-content: flex-end; }
 .svc-prep-batches { min-width: 15px; text-align: center; font-size:10.5px; }
 .svc-mini-step { width: 21px; height: 21px; padding: 0; border: 1px solid #d8c1a6; border-radius: 5px; background: #fffaf2; cursor: pointer; font-weight: 900; }

@@ -1,4 +1,4 @@
-# 半糖日常 2.0 · 数据规格（data.js）
+# 半糖日常 2.2 · 数据规格（data.js）
 
 目标文件：`game/js/data.js`。UMD：浏览器挂 `window.MT.Data`，Node 用 `module.exports = {...}`。
 
@@ -185,12 +185,17 @@ EQUIPMENT = [
 
 ## STAFF_ROLES / CAMPAIGNS / WEATHERS / EVENTS
 
-- `STAFF_ROLES`: 5 个角色，含 `id,name,station,baseWage,statKeys,glyph,color`。baseWage：prep 100–180、maker 120–220、packer 90–150、rider 100–180、manager 250–400；候选人实际日薪 = baseWage + 主岗溢价（22/级）+ 第二岗溢价（10/级）+ 随机溢价（最高约 +74）。候选人主岗 3–5 级、第二岗 2–4 级，其他岗位 1–2 级；`manager`（店长）排在管理岗时给全店加成，数值见 `CONTRACT.md` §2「店长」。
+- `STAFF_ROLES`: 5 个角色，含 `id,name,station,baseWage,wageStep,statKeys,glyph,color`。
+  **`baseWage` 是「1 级新手价」，不是平均价**；日薪 = `baseWage + (主岗等级−1)×wageStep + (第二岗等级−1)×BALANCE.staff.secondSkillWage + 随机溢价(±wageJitter)`（`Core.staffWageFor`）。
+  当前梯度（主岗=第二岗等级时的裸值）：prep 45→121→197、maker 45→133→221、packer 40→106→174、rider 40→112→184、manager 150→270→390（L1→L3→L5）。
+  这样开局 20 多单的小店请得起 3 级制茶师，5 级老师傅的日薪约为 3 级的 1.7 倍。候选人主岗 3–5 级、第二岗 2–4 级，其他岗位 1–2 级；招聘费 = 日薪 ×2。
+  临时兼职按自己的随机熟练度（`tempSkillMin/Max`）走同一套梯度再乘 `tempWageMult`（`Core.tempWageFor`），UI 预览按中间等级算。
+  `manager`（店长）排在管理岗时给全店加成，数值见 `CONTRACT.md` §2「店长」。
 - `ENVIRONMENT`: 4 项店面环境（灯光/座位/绿植/音乐），含 `id,name,glyph,desc,effect,color`；等级来自研发节点 `unlocks.env`，最高 3 级；加成：客流/耐心/价格容忍/好评口碑/出杯速度。
 - `CAMPAIGNS`: 5 个模板，字段 `id,name,desc,channel,orderBoost,avgPriceMult,platformFee,quota,days,cost,fixedTraffic`；对应 2.5。`fixedTraffic` 只对 `walkin` 渠道加堂食客流；`platformFee` 在每笔活动订单成交时扣除；`cost` 计入当日推广成本。
 - `WEATHERS`: >=5（晴/多云/小雨/热浪/降温），含 `demandMult, tagBias[]`；`tagBias` 引用 `TAGS`，影响 `chooseDrink` 的品类权重和 menu 的「今日热/冷」。
 - `EVENTS`: >=8（发薪日/校园庆典/探店博主/隔壁新店/原料促销/平台团购/周末市集/气温骤变），含 `demandAdd,budgetMult,type`；可选 `tagBias[]`（品类偏好）、`costMult`（备料成本倍率）、`platformMult`（外卖单量倍率）、`repMult`（好评口碑倍率）。当前取值：`blogger_visit.repMult=1.6`、`ingredient_sale.costMult=.8`、`platform_groupbuy.platformMult=1.6`、`cold_snap.tagBias=[warm×1.25, iced×.85]`。
-- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:0, loanAmount:500, loanInterest:.05`（`maxDebtLoans:0` 表示不设应急借款笔数上限，按缺口借到现金转正）；顾客耐心 `patience.walkin:[40,65] / vip:[30,50]`（游戏分钟，每位顾客区间内随机）、`patience.deliveryMinutes:60`（外卖交付窗口，游戏分钟）；打烊节奏 `lastOrderBeforeClose:10`（最后点单）、`closeGraceMin:60`（收尾上限）；需求/评价/员工/外卖公式系数；`demand.menuBreadthFree/menuBreadthPerDrink/menuBreadthMax` 控制菜单宽度加成，`demand.noveltyDays/noveltyTrafficPerDrink/noveltyTrafficMax/noveltyWeightMult` 控制新品加成；`demand.variance:0.16` 控制实际客流相对预测的波动，`demand.curve` 为五段日内客流曲线（`{start,end,label,weight}`，必须覆盖开门到最后点单时间）；`review.handmadeBonus/handmadeTip` 控制手作加分与小费；`service.maxPriority:2` 控制同时加急单数，`service.maxPlan:200` 控制单日排单上限（同步 `sanitize` 的 plan/orders 裁剪）；`pricing.*` 控制定价转化；`bank` 为三档贷款、授信与逾期参数（7/14/21 天分别 0.5%/1%/1.5% 手续费，约合年化 26%）；`staff.xp` 为岗位经验与升级门槛；`staff.tempWageMult` 控制兼职日薪，`staff.autoPrepBelow=3` 控制备料自动补料阈值；`staff.makeWorkloadSeconds/makeMinSeconds` 控制单杯制作时间（每点工序量 0.6 秒，下限 1.2 秒）。
+- `BALANCE`: 起始 `cash:3000, rent:150, gameMinutesPerSecond:2, prepStart:480, openMinute:600, closeMinute:1200, prepLatePenalty:0.03 per 10min max .30, serviceSeconds:300, maxDebtLoans:0, loanAmount:500, loanInterest:.05`（`maxDebtLoans:0` 表示不设应急借款笔数上限，按缺口借到现金转正）；顾客耐心 `patience.walkin:[26,46] / vip:[20,34]`（游戏分钟，每位顾客区间内随机；产能约束的一部分，手速 1.2s/杯仍跟得上、3s/杯开始有压力）、`patience.deliveryMinutes:60`（外卖交付窗口，游戏分钟）；打烊节奏 `lastOrderBeforeClose:10`（最后点单）、`closeGraceMin:60`（收尾上限）；需求/评价/员工/外卖公式系数；`demand.walkinBase:19 / walkinPerDay:2.1` 控制基础客流与逐日增长，`demand.menuBreadthFree/menuBreadthPerDrink/menuBreadthMax` 控制菜单宽度加成，`demand.noveltyDays/noveltyTrafficPerDrink/noveltyTrafficMax/noveltyWeightMult` 控制新品加成；`demand.variance:0.16` 控制实际客流相对预测的波动，`demand.curve` 为五段日内客流曲线（`{start,end,label,weight}`，必须覆盖开门到最后点单时间；当前午市权重 2.4）；`review.handmadeBonus/handmadeTip` 控制手作加分与小费；**`review.repNew:0.035 / repGapBoost:0.6 / repDownMult:1.6`** 控制口碑惯性（按「本单评分 − 当前口碑」的落差拉动，掉下去比爬上来容易），**`review.repDecayPerDay:0.4`** 控制每日自然衰减；**`reputation.*`** 是口碑四细项的经营反馈系数（`partBase:60`、`valueConversionWeight:0.45`、`tasteTrafficWeight:0.35`、`speedPatienceWeight:0.45`、`serviceTipWeight:0.5`、`servicePlatformRecover:0.1`）；**`grade.*`** 是评级系数（`sMin:83 / aMin:75 / bMin:52`、`starWeight:3`、`repWeight:3`、`marginWeight:8 / marginTarget:0.6`、`lossWeight:10 / lossTarget:0.15`、`dailyProfitWeight:53 / dailyProfitTarget:1300`、**`dayScaleFrom:15 / dayScaleExp:0.75`**（规模项的日目标随天数放大；指数 <1 是为了长局既不通胀也不至于谁都拿不到 S）、`platformWeight:3`、`netWorthWeight:8 / netWorthTarget:3000`、`debtPenalty:15`）；`service.maxPriority:2` 控制同时加急单数，`service.maxPlan:200` 控制单日排单上限（同步 `sanitize` 的 plan/orders 裁剪）；`pricing.*` 控制定价转化，其中 `conversionPriceWeight:0.75`、`maxPriceMult:1.35`（`setPrice` 的价格上限 = 建议价 × 该值）；`bank` 为三档贷款、授信与逾期参数（7/14/21 天分别 0.5%/1%/1.5% 手续费，约合年化 26%）；`staff.xp` 为岗位经验与升级门槛；`staff.tempWageMult` 控制兼职日薪，`staff.autoPrepBelow=3` 控制备料自动补料阈值；`staff.makeWorkloadSeconds/makeMinSeconds` 控制单杯制作时间（每点工序量 0.6 秒，下限 1.2 秒）。
 - `LABELS`: SUGAR（0/3/5/7/10）、ICE（none/less/normal/more）、SIZE、各 category 中文名。
 
 ## 测试要求（`game/tests/data.test.js`）

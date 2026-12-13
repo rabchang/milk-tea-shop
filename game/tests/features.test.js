@@ -596,11 +596,12 @@ test('staff candidates have role-biased skills and skill-based wages', () => {
     for (const [k, v] of Object.entries(c.skills)) {
       if (k !== c.role) assert.ok(v >= 1 && v <= 4, c.id + ' ' + k + ' 熟练度越界');
     }
-    // 工资 = 基础 + 主岗溢价 + 第二岗溢价 + 随机溢价，与能力挂钩。
-    const role = Data.STAFF_ROLES.find(r => r.id === c.role);
-    const expected = role.baseWage + (primary - 3) * 22 + (secondary - 3) * 10;
-    assert.ok(c.wage >= expected - 16, c.id + ' 工资低于公式下限: ' + c.wage + ' vs ' + expected);
-    assert.ok(c.wage <= expected + 21, c.id + ' 工资高于公式上限: ' + c.wage + ' vs ' + expected);
+    // 工资 = 1 级新手价 + 主岗每级 wageStep + 第二岗每级 secondSkillWage + 随机溢价。
+    // 梯度随熟练度走：新手便宜、老师傅贵（公式本体在 Core.staffWageFor）。
+    const expected = C.staffWageFor(c.role, primary, secondary);
+    const jitter = Number((Data.BALANCE.staff || {}).wageJitter || 12);
+    assert.ok(c.wage >= Math.max(40, expected - jitter), c.id + ' 工资低于公式下限: ' + c.wage + ' vs ' + expected);
+    assert.ok(c.wage <= expected + jitter, c.id + ' 工资高于公式上限: ' + c.wage + ' vs ' + expected);
   }
 });
 
@@ -612,7 +613,9 @@ test('price impact shows how price changes daily sales', () => {
   assert.equal(base.price, base.suggested);
   assert.ok(Math.abs(base.delta) < 1e-9, '建议价下销量变化应为 0');
 
-  assert.equal(C.setPrice(s, 'grape', { price: 32 }).ok, true);
+  // 价格上限是建议价的 BALANCE.pricing.maxPriceMult 倍（1.35），22 × 1.35 = 29.7。
+  assert.equal(C.setPrice(s, 'grape', { price: 32 }).ok, false, '超过上限应被拒绝');
+  assert.equal(C.setPrice(s, 'grape', { price: 28 }).ok, true);
   const pricey = C.priceImpact(s, 'grape');
   assert.ok(pricey.cups < base.cups, '涨价应减少预计销量');
   assert.ok(pricey.delta < 0);
@@ -659,7 +662,8 @@ test('customer patience is generous enough to prep and serve', () => {
   let order = null;
   for (let i = 0; i < 20 && !order; i++) { C.tick(s, 1); order = s.orders[0] || null; }
   assert.ok(order, '应有客人到店');
-  const range = order.customer.vip ? [30, 50] : [40, 65];
+  // 耐心区间取自 BALANCE（产能约束收紧了区间）；细项/环境倍率为 1 时应落在区间内。
+  const range = order.customer.vip ? Data.BALANCE.patience.vip : Data.BALANCE.patience.walkin;
   assert.ok(order.patienceMax >= range[0] && order.patienceMax <= range[1], '耐心应在 ' + range.join('–') + ' 分钟内，实际 ' + order.patienceMax);
   assert.ok(order.patience > order.patienceMax - 5, '到店时耐心应接近满值');
 
@@ -683,4 +687,202 @@ test('customer patience is generous enough to prep and serve', () => {
   }
   assert.ok(delivery, '应有外卖订单');
   assert.equal(delivery.deadline - delivery.createdAt, 60, '外卖交付窗口应为 60 分钟');
+});
+
+// ---------------------------------------------------------------
+// 保质期 / 四细项 / 评级 / 结业 / dayHistory
+// ---------------------------------------------------------------
+test('保质期在营业中生效：过期批次不能再用，冷柜能延长保质期', () => {
+  const makeShop = (fridgeLevels) => {
+    const s = C.newGame(1600);
+    s.cash = 5000;
+    for (let i = 0; i < fridgeLevels; i++) assert.equal(C.upgradeEquipment(s, 'fridge').ok, true);
+    const t = C.startPrepTask(s, { station: 'tea', ingredientId: 'jasmine', batches: 1 });
+    assert.equal(t.ok, true, t.reason);
+    s.clock.minute = t.task.readyAt;
+    const c = C.collectPrepTask(s, t.task.id);
+    assert.equal(c.ok, true);
+    assert.equal(C.openShop(s).ok, true);
+    return { s, batch: c.batch };
+  };
+  const advanceTo = (s, minute) => {
+    while (s.phase === 'service' && s.clock.minute <= minute) C.tick(s, 1);
+  };
+
+  // 无冷柜：茉莉保质 240 分钟，营业中推进到过期后库存归零。
+  const plain = makeShop(0);
+  assert.equal(plain.batch.expiresAt - plain.batch.readyAt, 240, '茉莉基础保质 240 分钟');
+  advanceTo(plain.s, plain.batch.expiresAt + 1);
+  assert.equal(plain.s.phase, 'service', '过期应发生在营业中，而不是等到打烊');
+  assert.equal(C.availableServings(plain.s, 'jasmine'), 0, '过期批次不应再算库存');
+  assert.ok(plain.s.stats.expiredBatches >= 1, '过期批次应被计数');
+  assert.ok(plain.s.stats.expiredServings >= 1, '过期份数应被计数');
+  assert.equal(C.canConsumeCup(plain.s, C.targetForDrink('boya', null)).ok, false, '过期后做不出伯牙绝弦');
+
+  // 冷柜 2 级：保质 ×1.8，同样时刻还没过期。
+  const cold = makeShop(2);
+  assert.equal(cold.batch.expiresAt - cold.batch.readyAt, Math.round(240 * 1.8), '冷柜应延长保质期');
+  advanceTo(cold.s, plain.batch.expiresAt + 1);
+  assert.equal(C.availableServings(cold.s, 'jasmine'), 6, '冷柜店的批次此时仍可用');
+  assert.equal(cold.s.stats.expiredBatches, 0);
+  assert.equal(C.canConsumeCup(cold.s, C.targetForDrink('boya', null)).ok, true);
+});
+
+test('四细项会真的改变经营：value→转化、taste→客流、speed→耐心、service→小费与平台评分', () => {
+  const mk = (parts) => {
+    const s = C.newGame(1500);
+    s.repParts = Object.assign({ taste: 60, speed: 60, service: 60, value: 60 }, parts);
+    return s;
+  };
+
+  // value（性价比）→ 转化率
+  const goodValue = mk({ value: 95 });
+  const badValue = mk({ value: 25 });
+  assert.ok(C.forecast(goodValue).conversion > C.forecast(badValue).conversion, '性价比高应带来更高转化');
+  assert.ok(C.forecast(goodValue).walkinOrders > C.forecast(badValue).walkinOrders, '性价比高应带来更多订单');
+
+  // taste（口味）→ 客流
+  const tasty = mk({ taste: 95 });
+  const bland = mk({ taste: 25 });
+  assert.ok(C.forecast(tasty).walkins > C.forecast(bland).walkins, '口味好应带来更多客流');
+
+  // speed（速度）→ 顾客耐心（同一个 seed，基础耐心相同，只有倍率不同）
+  const prepBoba = (s) => {
+    for (const [station, id] of [['tea', 'dahongpao'], ['pearl', 'blackpearl']]) {
+      const r = C.startPrepTask(s, { station, ingredientId: id, batches: 1 });
+      s.clock.minute = r.task.readyAt;
+      C.collectPrepTask(s, r.task.id);
+    }
+    assert.equal(C.openShop(s).ok, true);
+  };
+  const quick = mk({ speed: 95 });
+  const sluggish = mk({ speed: 25 });
+  prepBoba(quick);
+  prepBoba(sluggish);
+  for (let i = 0; i < 20; i++) { C.tick(quick, 1); C.tick(sluggish, 1); }
+  const oQuick = quick.orders.find(o => o.type === 'walkin');
+  const oSlow = sluggish.orders.find(o => o.type === 'walkin');
+  assert.ok(oQuick && oSlow, '两家店都应有客人到店');
+  assert.ok(oQuick.patienceMax > oSlow.patienceMax, '速度细项高应让顾客更有耐心');
+
+  // service（服务）→ 小费
+  const target = C.targetForDrink('boya', null);
+  const orderFor = () => ({
+    id: 'o-svc', type: 'walkin', drinkId: 'boya', targetCup: target, cup: C.cupFromTarget(target),
+    customer: { vip: false }, patience: 90, patienceMax: 90, quality: 100, price: 18,
+    errors: [], status: 'queued', madeBy: 'player'
+  });
+  const warm = C.scoreCup(mk({ service: 95 }), orderFor(), orderFor().cup);
+  const cold = C.scoreCup(mk({ service: 20 }), orderFor(), orderFor().cup);
+  assert.ok(warm.tips > cold.tips, '服务好小费应更多：' + warm.tips + ' vs ' + cold.tips);
+
+  // service（服务）→ 平台评分恢复
+  const deliverOnce = (parts) => {
+    const s = mk(parts);
+    s.flags.platformBlue = true;
+    assert.equal(C.setPlatform(s, 'blue', true).ok, true);
+    s.platforms.blue.rating = 3;
+    s.phase = 'service';
+    s.clock = { minute: 700, paused: false };
+    s.orders.push({
+      id: 'o-plat', type: 'delivery', platform: 'blue', status: 'delivering', deliveryRemaining: 0,
+      price: 20, deliveryFee: 3, riderId: 'platform', errors: [], late: false, deadline: 900,
+      drinkId: 'boba', targetCup: C.targetForDrink('boba', null), customer: { vip: false }
+    });
+    C.tick(s, .1);
+    assert.equal(s.stats.deliveries, 1, '应完成一次配送');
+    return s.platforms.blue.rating;
+  };
+  const warmRating = deliverOnce({ service: 95 });
+  const coldRating = deliverOnce({ service: 20 });
+  assert.ok(warmRating > coldRating, '服务好平台评分应恢复得更快：' + warmRating + ' vs ' + coldRating);
+});
+
+test('评级不再由 5 星单独决定：5 星 + 满分口碑也拿不到 S，亏钱/负债封顶 A', () => {
+  const s = C.newGame(1700);
+  s.rep = 100;
+  s.repParts = { taste: 100, speed: 100, service: 100, value: 100 };
+  const empty = C.gradeScore(s);
+  assert.equal(empty.parts.stars, 15, '5 星满分');
+  assert.equal(empty.parts.rep, 3, '口碑满分');
+  assert.notEqual(empty.grade, 'S', '光有 5 星和满分口碑不该拿 S');
+  assert.ok(empty.score < 84, '星级+口碑最多 18 分，远不够 S 门槛');
+
+  // 亏钱：封顶 A
+  const losing = C.newGame(1701);
+  losing.rep = 100;
+  losing.cash = 20000;
+  losing.totals = { served: 500, revenue: 10000, profit: -500, losses: 0, days: 15 };
+  assert.equal(C.gradeScore(losing).capped, true, '累计净利 ≤ 0 应封顶');
+  assert.notEqual(C.grade(losing), 'S', '亏钱不能拿 S');
+
+  // 负债：封顶 A；还清后同样的经营数据可以拿 S
+  const debt = C.newGame(1702);
+  debt.rep = 100;
+  debt.cash = 20000;
+  debt.debt = 500;
+  debt.totals = { served: 900, revenue: 30000, profit: 21000, losses: 0, days: 15 };
+  assert.equal(C.gradeScore(debt).capped, true, '有未还债务应封顶');
+  assert.ok(C.gradeScore(debt).parts.debt < 0, '负债应扣分');
+  assert.notEqual(C.grade(debt), 'S', '背着债不能拿 S');
+  debt.debt = 0;
+  assert.equal(C.grade(debt), 'S', '还清债务后同样的经营数据可以拿 S');
+});
+
+test('retire() 只能在准备阶段触发，返回评级与天数', () => {
+  const s = C.newGame(1750);
+  for (const phase of ['service', 'closing', 'settle', 'ending']) {
+    s.phase = phase;
+    const r = C.retire(s);
+    assert.equal(r.ok, false, phase + ' 阶段不能结业');
+    assert.equal(s.phase, phase, '失败的结业不应改变阶段');
+  }
+  s.phase = 'prep';
+  const r = C.retire(s);
+  assert.equal(r.ok, true);
+  assert.equal(r.day, 1);
+  assert.ok(['S', 'A', 'B', 'C'].includes(r.grade));
+  assert.equal(r.grade, C.grade(s));
+  assert.equal(s.phase, 'ending');
+  assert.equal(s.flags.endingSeen, true);
+  // 结业后仍可以继续无尽经营
+  assert.equal(C.nextDay(s).ok, true);
+  assert.equal(s.day, 2);
+  assert.equal(s.phase, 'prep');
+});
+
+test('dayHistory 每天日结写入一条，sanitize 兼容旧档并封顶 120 天', () => {
+  const s = C.newGame(1800);
+  assert.deepEqual(s.dayHistory, [], '新档应从空历史开始');
+  for (let d = 1; d <= 3; d++) {
+    C.closeDay(s);
+    assert.equal(C.settleDay(s).ok, true);
+    assert.equal(s.dayHistory.length, d);
+    const entry = s.dayHistory[d - 1];
+    assert.equal(entry.day, d);
+    assert.ok(['S', 'A', 'B', 'C'].includes(entry.grade));
+    assert.ok(Number.isFinite(entry.revenue) && Number.isFinite(entry.profit));
+    assert.ok(Number.isFinite(entry.rep) && Number.isFinite(entry.cash) && Number.isFinite(entry.debt));
+    assert.equal(typeof entry.weatherId, 'string');
+    assert.equal(C.nextDay(s).ok, true);
+  }
+
+  // 读档保留
+  const loaded = C.sanitize(C.serialize(s));
+  assert.ok(loaded);
+  assert.equal(loaded.dayHistory.length, 3);
+  assert.deepEqual(loaded.dayHistory.map(e => e.day), [1, 2, 3]);
+
+  // 旧档没有这个字段时给空数组
+  const legacy = JSON.parse(C.serialize(s));
+  delete legacy.dayHistory;
+  assert.deepEqual(C.sanitize(legacy).dayHistory, [], '旧档缺字段时应给空数组');
+
+  // 封顶 120 天
+  const fat = JSON.parse(C.serialize(s));
+  fat.dayHistory = Array.from({ length: 130 }, (_, i) => ({ day: i + 1, revenue: 1, profit: 1, served: 1, lost: 0, rep: 60, cash: 1, debt: 0, grade: 'C', weatherId: 'sunny', eventId: null }));
+  const trimmed = C.sanitize(fat);
+  assert.equal(trimmed.dayHistory.length, 120, '只保留最近 120 天');
+  assert.equal(trimmed.dayHistory[0].day, 11);
+  assert.equal(trimmed.dayHistory[119].day, 130);
 });

@@ -8,3 +8,4 @@ game/screenshots/
 .DS_Store
 Thumbs.db
 .env
+.alma-snapshots

@@ -1,4 +1,4 @@
-/* 半糖日常 2.0 · 准备阶段 UI（备料 / 菜单定价 / 团购活动 / 研发设备 / 员工 / 外卖）
+/* 半糖日常 2.2 · 准备阶段 UI（备料 / 菜单定价 / 团购活动 / 研发设备 / 员工 / 外卖）
  * 只读 state、只调用 MT.Core / MT.Data / MT.UI.Shell / MTArt / MT.App；不复制任何评分、需求或库存规则。
  * 契约：MT.UI.Setup.init(root) + MT.UI.Setup.render(state, root)，root = #setup-root。
  */
@@ -84,6 +84,8 @@
   let pointerBound = false;
   let pendingFireTimer = null;
   let rootEl = null;
+  let dialogEl = null;             // 游戏内对话框（挂在 body 上，不受 250ms 重渲染影响）
+  let dialogKind = null;           // 'rename' | 'retire' | null
 
   // ---------------------------------------------------------------
   // 基础引用与格式化
@@ -209,22 +211,52 @@
   function eventOf(s) {
     try { const c = core(); return c && c.event ? c.event(s) : null; } catch (e) { return null; }
   }
+  // 事件条目优先读 Data.EVENTS（与 core 用的是同一份数据），拿不到再退回 Core.event()。
+  function eventDefOf(s) {
+    const id = s && s.eventId;
+    if (!id) return null;
+    return byId(list('EVENTS'), id) || eventOf(s);
+  }
+  function tagBiasText(bias) {
+    if (!Array.isArray(bias) || !bias.length) return '';
+    return bias.slice()
+      .sort((a, b) => Math.abs(num(b.mult, 1) - 1) - Math.abs(num(a.mult, 1) - 1))
+      .slice(0, 3)
+      .map(b => tagName(b.tag) + ' ' + (num(b.mult, 1) >= 1 ? '↑' : '↓') + Math.round(Math.abs(num(b.mult, 1) - 1) * 100) + '%')
+      .join(' / ');
+  }
+  function windItem(label, text) {
+    return '<span class="setup-wind-item"><i>' + esc(label) + '</i>' + esc(text) + '</span>';
+  }
+  // 今日风向横幅：准备页所有 tab 都能看到（挂在头部，不在备料 tab 里）。
+  // 事件倍率直接读 Data.EVENTS 条目的 costMult / demandAdd / platformMult / tagBias。
   function windHtml(s, f) {
-    const w = weatherOf(s);
-    const ev = eventOf(s);
-    const bias = w && Array.isArray(w.tagBias)
-      ? w.tagBias.slice().sort((a, b) => Math.abs(num(b.mult, 1) - 1) - Math.abs(num(a.mult, 1) - 1)).slice(0, 2)
-        .map(b => tagName(b.tag) + (num(b.mult, 1) >= 1 ? ' ↑' : ' ↓') + Math.round(Math.abs(num(b.mult, 1) - 1) * 100) + '%')
-        .join(' / ')
-      : '';
+    const w = weatherOf(s) || {};
+    const ev = eventDefOf(s);
     const mix = (f && Array.isArray(f.mix) ? f.mix.slice(0, 3) : [])
       .map(x => drinkLabel(x.drinkId) + ' ' + Math.round(num(x.share, 0) * 100) + '%');
-    if (!bias && !ev && !mix.length) return '';
+    const weatherBias = tagBiasText(w.tagBias);
+    const weatherRow = windItem('天气 · ' + (w.name || '晴'),
+      '进店客流 ' + mult(num(w.demandMult, 1)) + (weatherBias ? ' · 品类偏好 ' + weatherBias : ''));
+    let eventRow = '';
+    if (ev) {
+      const evBias = tagBiasText(ev.tagBias);
+      const demandAdd = num(ev.demandAdd, 0);
+      eventRow = '<span class="setup-wind-item is-event"><i>事件 · ' + esc(ev.name) + '</i>' +
+        '<span class="setup-wind-fx">' +
+          '<span>备料成本 <b>' + esc(mult(num(ev.costMult, 1))) + '</b></span>' +
+          '<span>进店客流 <b>' + (demandAdd > 0 ? '+' : '') + esc(demandAdd) + ' 人</b></span>' +
+          '<span>外卖单量 <b>' + esc(mult(num(ev.platformMult, 1))) + '</b></span>' +
+          '<span>品类偏好 <b>' + esc(evBias || '无') + '</b></span>' +
+        '</span>' +
+        (ev.desc ? '<span class="setup-wind-desc">' + esc(ev.desc) + '</span>' : '') +
+      '</span>';
+    }
     return '<div class="setup-callout setup-wind">' +
       '<b>今日风向</b>' +
-      (bias ? '<span>天气影响：' + esc(bias) + '</span>' : '') +
-      (ev ? '<span>事件 · ' + esc(ev.name) + '：' + esc(ev.desc) + '</span>' : '') +
-      (mix.length ? '<span>预计多卖：' + esc(mix.join('、')) + '</span>' : '') +
+      weatherRow +
+      eventRow +
+      (mix.length ? windItem('预计多卖', mix.join('、')) : '') +
     '</div>';
   }
 
@@ -404,6 +436,8 @@
       root.innerHTML = '<div class="empty-hint">页面没有加载完整，刷新一下。</div>';
       return;
     }
+    // 对话框开着但已经离开准备阶段（例如时间到点自动打烊）：直接收起，避免确认时才发现失效。
+    if (dialogKind && state.phase !== 'prep') closeDialog();
     if (shouldSkipRender()) return;
     const snap = captureFocus(root);
     root.innerHTML = buildHTML(state);
@@ -423,7 +457,7 @@
     else if (tabId === 'platform') body = renderPlatform(s, f);
     else if (tabId === 'bank') body = renderBank(s, f);
     else body = renderPrep(s, f);
-    return '<div class="setup-shell">' + renderHead(s, f) + renderTabs(s) +
+    return '<div class="setup-shell">' + renderHead(s, f) + windHtml(s, f) + renderTabs(s) +
       '<div class="setup-body" role="tabpanel" aria-label="' + tabLabel(tabId) + '">' + body + '</div></div>';
   }
 
@@ -473,6 +507,7 @@
             '<span class="setup-kpi-sub">堂食 ' + num(walkinRange.low, 0) + '–' + num(walkinRange.high, 0) + ' · 外卖 ' + num(deliveryRange.low, 0) + '–' + num(deliveryRange.high, 0) + ' · 团购 ' + num(f.groupBuyOrders, 0) + '</span>' +
           '</div>' +
           '<button type="button" class="btn btn-primary setup-open" data-act="open-shop">开门营业 →</button>' +
+          '<button type="button" class="setup-retire-link" data-act="retire" title="结业结算：查看经营总评，之后仍可继续经营">结业结算</button>' +
         '</div>' +
       '</div>' + flashHTML +
     '</header>';
@@ -521,7 +556,6 @@
     let batchTotal = 0;
     (s.batches || []).forEach(b => { batchTotal += num(b.servings, 0); });
     return '<div class="setup-stack">' +
-      windHtml(s, f) +
       (prepStaff ? '<div class="setup-callout">备料工在岗：在售原料余量低于 3 份时会自动补一锅，做好后自动收取；每名备料工每个时段最多开一单。</div>' : '') +
       '<div class="setup-stations">' + stationHTML + '</div>' +
       '<div class="setup-grid-2">' +
@@ -746,7 +780,7 @@
       '<span>在售 <b>' + activeCount + '</b> 款</span>' +
       '<span>均价 <b>' + coin(avgPrice) + '</b></span>' +
       '<span>预计订单 <b>' + num(range.low, 0) + '–' + num(range.high, 0) + '</b> 单</span>' +
-      '<span>预计毛利 <b>' + coin(num(f.expectedGross, 0)) + '</b></span>' +
+      '<span title="配方毛利 = 售价 − 配方成本，不含平台抽成 / 包装 / 损耗">预计配方毛利 <b>' + coin(num(f.expectedGross, 0)) + '</b></span>' +
       (num(f.menuBreadth, 1) > 1 ? '<span>菜单加成 <b>+' + Math.round((num(f.menuBreadth, 1) - 1) * 100) + '%</b></span>' : '') +
       (f.novelty && f.novelty.length ? '<span>新品加成 <b>+' + Math.round((num(f.noveltyTraffic, 1) - 1) * 100) + '%</b></span>' : '') +
       (lockedCount ? '<span>未解锁 <b>' + lockedCount + '</b> 款</span>' : '') +
@@ -757,7 +791,8 @@
       : '<div class="empty-hint">没有找到这款饮品。</div>';
 
     return '<div class="setup-stack">' +
-      '<div class="setup-callout">定价是自己的事，客人会用订单投票；新品会自动上架，缺料时先在菜单里停售，避免客人等太久。研发带来的菜单加成看上面的「预计毛利」。</div>' +
+      '<div class="setup-callout">定价是自己的事，客人会用订单投票；新品会自动上架，缺料时先在菜单里停售，避免客人等太久。研发带来的菜单加成看上面的「预计配方毛利」。</div>' +
+      '<div class="setup-callout setup-basis">口径：这里所有毛利都是<b>配方毛利</b> = 售价 − 配方成本，<b>不含平台抽成 / 包装 / 损耗</b>；日结页的「现金毛利」才是真正到手的钱。</div>' +
       filterHTML + summary +
       '<div class="setup-menu-list">' + listHTML + '</div>' +
     '</div>';
@@ -814,9 +849,9 @@
       '</span></div>';
     }
     const meta = '<div class="setup-menu-meta">' +
-      '<span>成本 <b>' + coin(cost) + '</b></span>' +
-      '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b>（' + marginPct + '%）</span>' +
-      '<span class="' + (deliveryMargin < 0 ? 'is-bad' : '') + '">外卖毛利 <b>' + coin(deliveryMargin) + '</b></span>' +
+      '<span>配方成本 <b>' + coin(cost) + '</b></span>' +
+      '<span class="' + (margin < 0 ? 'is-bad' : '') + '" title="配方毛利 = 售价 − 配方成本，不含平台抽成 / 包装 / 损耗">配方毛利 <b>' + coin(margin) + '</b>（' + marginPct + '%）</span>' +
+      '<span class="' + (deliveryMargin < 0 ? 'is-bad' : '') + '" title="外卖价 − 配方成本 − 外卖包装；仍不含平台抽成与骑手费">外卖毛利（含包装） <b>' + coin(deliveryMargin) + '</b></span>' +
       '<span>建议价 <b>' + coin(num(d.price, 0)) + '</b></span>' +
     '</div>';
     const impact = entry && core().priceImpact ? core().priceImpact(s, d.id) : null;
@@ -826,7 +861,7 @@
           (Math.abs(impact.delta) >= .03
             ? '<span>比建议价 <b>' + (impact.delta >= 0 ? '+' : '') + Math.round(impact.delta * 100) + '%</b></span>'
             : '') +
-          '<span>日毛利 <b>≈' + coin(impact.dailyGross) + '</b></span>' +
+          '<span>日配方毛利 <b>≈' + coin(impact.dailyGross) + '</b></span>' +
         '</div>'
       : '';
     return '<article class="setup-menu-row' + (unlocked ? '' : ' is-locked') + (active ? '' : ' is-off') + '">' +
@@ -1195,7 +1230,23 @@
         branchCards +
         (branches.length >= maxBranches ? '<p class="setup-note">分店数量已达上限。</p>' : openCards) +
       '</section>' +
+      retireCardHtml(s) +
     '</div>';
+  }
+
+  // 结业入口：结业只是生成经营总评，不删档、不清进度，之后仍可继续经营。
+  function retireCardHtml(s) {
+    let grade = '';
+    try {
+      const C = core();
+      if (C && typeof C.gradeScore === 'function') grade = C.gradeScore(s).grade;
+    } catch (e) { grade = ''; }
+    return '<section class="setup-card setup-retire-card">' +
+      '<header class="setup-card-head"><div><h3>结业结算</h3></div>' +
+        '<span class="setup-badge">第 ' + num(s.day, 1) + ' 天' + (grade ? ' · 当前评级 ' + esc(grade) : '') + '</span></header>' +
+      '<p class="setup-note">想停下来看看成绩？结业后会生成经营总评（评级与分项得分）。结业不是删档：存档保留，看完总评仍可继续经营，天数和今天的备料都不会变。</p>' +
+      '<button type="button" class="btn btn-sm" data-act="retire">结业并查看总评</button>' +
+    '</section>';
   }
 
   // ---------------------------------------------------------------
@@ -1243,9 +1294,14 @@
       ? '<div class="setup-candidates">' + roster.map(st => renderRosterPerson(s, st)).join('') + '</div>'
       : '<div class="empty-hint">还没招人。</div>';
 
-    const tempMult = num((data().BALANCE || {}).staff && (data().BALANCE || {}).staff.tempWageMult, 0.72);
+    // 兼职熟练度随机 2–4 级，预览按中间值 3 级算；实际日薪由 Core 按真实熟练度再算。
+    const tempSkill = Math.round(((num((data().BALANCE || {}).staff && (data().BALANCE || {}).staff.tempSkillMin, 2)
+      + num((data().BALANCE || {}).staff && (data().BALANCE || {}).staff.tempSkillMax, 4)) / 2));
     const tempRoles = list('STAFF_ROLES').map(role => {
-      const wage = Math.max(50, Math.round(num(role.baseWage, 150) * tempMult));
+      const C = core();
+      const wage = C && typeof C.tempWageFor === 'function'
+        ? C.tempWageFor(role.id, tempSkill)
+        : Math.max(45, Math.round(num(role.baseWage, 60) * 0.72));
       const disabled = roster.length >= maxStaff;
       return '<button type="button" class="setup-temp-role" data-act="hire-temp" data-role="' + esc(role.id) + '"' +
         (disabled ? ' disabled title="员工已满"' : '') + '>' +
@@ -1263,7 +1319,8 @@
 
     const caps = STAFF_CAP_STATIONS.map(station => {
       const cap = core().stationCapacity ? num(core().stationCapacity(s, station), 1) : 1;
-      const used = roster.filter(x => x.station === station).length;
+      // 用 stations[] 判定在岗（core 的 staffOn 同口径），不能用 legacy 的单值 station。
+      const used = roster.filter(x => staffStationsOf(x).includes(station)).length;
       return '<div class="setup-cap">' +
         '<div class="setup-cap-head"><b>' + esc(stationLabel(station)) + '</b>' +
           '<span>' + used + '/' + cap + '</span></div>' +
@@ -1534,6 +1591,142 @@
   }
 
   // ---------------------------------------------------------------
+  // 游戏内对话框（替代 window.confirm / window.prompt）
+  // 准备页每 250ms 会重写 root.innerHTML，所以对话框挂在 document.body 上，
+  // 放在 root 外面才不会被重渲染冲掉；打开期间不重画，只在确认时读一次输入。
+  // ---------------------------------------------------------------
+  function ensureDialog() {
+    const w = win();
+    if (!w || !w.document || !w.document.body) return null;
+    if (dialogEl && w.document.body.contains(dialogEl)) return dialogEl;
+    const el = w.document.createElement('div');
+    el.className = 'mt-dlg-mask';
+    el.hidden = true;
+    el.addEventListener('click', onDialogClick);
+    el.addEventListener('keydown', onDialogKey);
+    w.document.body.appendChild(el);
+    dialogEl = el;
+    return el;
+  }
+
+  function openDialog(kind, innerHtml) {
+    const el = ensureDialog();
+    if (!el) return false;
+    dialogKind = kind;
+    el.innerHTML = '<div class="mt-dlg" role="dialog" aria-modal="true">' + innerHtml + '</div>';
+    el.hidden = false;
+    const focusEl = el.querySelector('[data-dlg-focus]');
+    if (focusEl && typeof focusEl.focus === 'function') {
+      try { focusEl.focus({ preventScroll: true }); } catch (e) { focusEl.focus(); }
+    }
+    if (focusEl && typeof focusEl.select === 'function' && focusEl.tagName === 'INPUT') {
+      try { focusEl.select(); } catch (e) { /* 忽略 */ }
+    }
+    return true;
+  }
+
+  function closeDialog() {
+    dialogKind = null;
+    if (dialogEl) { dialogEl.hidden = true; dialogEl.innerHTML = ''; }
+  }
+
+  function dialogError(message) {
+    if (!dialogEl) return;
+    const box = dialogEl.querySelector('[data-dlg-error]');
+    if (!box) return;
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+
+  function onDialogClick(e) {
+    const target = e.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const btn = target.closest('[data-dlg-act]');
+    if (!btn) {
+      if (target === dialogEl) closeDialog();
+      return;
+    }
+    const act = btn.getAttribute('data-dlg-act');
+    if (act === 'cancel') { closeDialog(); return; }
+    if (act === 'confirm') confirmDialog();
+  }
+
+  function onDialogKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeDialog(); return; }
+    if (e.key !== 'Enter') return;
+    const target = e.target;
+    if (target && target.getAttribute && target.getAttribute('data-dlg-input') != null) {
+      e.preventDefault();
+      confirmDialog();
+    }
+  }
+
+  function confirmDialog() {
+    const kind = dialogKind;
+    const s = stateNow();
+    if (kind === 'rename') {
+      const input = dialogEl && dialogEl.querySelector('[data-dlg-input]');
+      const next = input ? input.value : '';
+      const result = core().setShopName(s, next);
+      if (!result || !result.ok) {
+        dialogError((result && result.reason) || '改不了这个名字');
+        return;
+      }
+      closeDialog();
+      succeeded('招牌换成「' + result.shopName + '」。');
+      return;
+    }
+    if (kind === 'retire') {
+      closeDialog();
+      doRetire(s);
+      return;
+    }
+    closeDialog();
+  }
+
+  function doRenameShop(s) {
+    const current = s.shopName || '半糖日常';
+    openDialog('rename',
+      '<h3 class="mt-dlg-title">改招牌</h3>' +
+      '<p class="mt-dlg-text">给这家店起个名字（2–12 个字）。</p>' +
+      '<label class="mt-dlg-field"><span>店名</span>' +
+        '<input type="text" class="mt-dlg-input" data-dlg-input data-dlg-focus maxlength="12" value="' + esc(current) + '" aria-label="店名"></label>' +
+      '<p class="mt-dlg-error" data-dlg-error hidden></p>' +
+      '<div class="mt-dlg-actions">' +
+        '<button type="button" class="btn btn-sm" data-dlg-act="cancel">取消</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-dlg-act="confirm">确认</button>' +
+      '</div>');
+  }
+
+  // 结业：只调 Core.retire（准备阶段才允许），成功后 App 会自动切到结局页。
+  function doRetire(s) {
+    const C = core();
+    if (!s || !C || typeof C.retire !== 'function') { failed('核心未加载，无法结业'); return; }
+    let res;
+    try { res = C.retire(s); } catch (err) { console.error(err); failed('结业失败：' + (err && err.message ? err.message : err)); return; }
+    if (!res || !res.ok) { failed((res && res.reason) || '现在不能结业'); return; }
+    succeeded('已结业：第 ' + res.day + ' 天 · 评级 ' + res.grade + '。看完总评仍可继续经营。');
+  }
+
+  function askRetire(s) {
+    if (!s) return;
+    if (s.phase !== 'prep') { failed('只能在准备阶段结业'); return; }
+    let grade = '';
+    try {
+      const C = core();
+      if (C && typeof C.gradeScore === 'function') grade = C.gradeScore(s).grade;
+    } catch (e) { grade = ''; }
+    openDialog('retire',
+      '<h3 class="mt-dlg-title">结业结算？</h3>' +
+      '<p class="mt-dlg-text">结业后会生成<b>经营总评</b>（评级与分项得分）。<b>结业不是删档</b>：存档保留，看完总评仍可继续经营，天数和今天的备料都不会变。</p>' +
+      '<p class="mt-dlg-meta">第 ' + num(s.day, 1) + ' 天' + (grade ? ' · 当前评级 ' + esc(grade) : '') + '</p>' +
+      '<div class="mt-dlg-actions">' +
+        '<button type="button" class="btn btn-sm" data-dlg-act="cancel" data-dlg-focus>再想想</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-dlg-act="confirm">确认结业</button>' +
+      '</div>');
+  }
+
+  // ---------------------------------------------------------------
   // 动作（事件委托入口）
   // ---------------------------------------------------------------
   function runAction(act, ds) {
@@ -1546,6 +1739,7 @@
       case 'goto-tab': setTab(ds.tab); return;
       case 'open-shop': doOpenShop(s); return;
       case 'rename-shop': doRenameShop(s); return;
+      case 'retire': askRetire(s); return;
       case 'prep-batches': doPrepBatches(ds); return;
       case 'start-prep': doStartPrep(s, ds); return;
       case 'collect-prep': doCollectPrep(s, ds); return;
@@ -1575,17 +1769,6 @@
       case 'open-branch': doOpenBranch(s, ds); return;
       default: return;
     }
-  }
-
-  function doRenameShop(s) {
-    const current = s.shopName || '半糖日常';
-    const next = typeof window !== 'undefined' && typeof window.prompt === 'function'
-      ? window.prompt('给这家店起个名字（2–12 个字）', current)
-      : current;
-    if (next == null) return;
-    const result = core().setShopName(s, next);
-    if (!result || !result.ok) { failed(result && result.reason ? result.reason : '改不了这个名字'); return; }
-    succeeded('招牌换成「' + result.shopName + '」。');
   }
 
   function doRelocate(s, ds) {

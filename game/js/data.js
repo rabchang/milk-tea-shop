@@ -1,4 +1,4 @@
-/* 半糖日常 2.0 · 数据目录
+/* 半糖日常 2.2 · 数据目录
  * 权威来源：game/docs/DATA_SPEC.md（字段与名单），状态/API 约定：game/docs/CONTRACT.md。
  * UMD：浏览器挂 window.MT.Data；Node 支持 module.exports。
  *
@@ -545,14 +545,17 @@
   ];
 
   // ---------------------------------------------------------------------------
-  // STAFF_ROLES（5）：id, name, station, baseWage, statKeys[], glyph, color
-  // ---------------------------------------------------------------------------
+  // STAFF_ROLES（5）：id, name, station, baseWage, wageStep, statKeys[], glyph, color
+  //
+  // 日薪 = baseWage（1 级） + 主岗熟练度每级 wageStep + 第二岗每级 secondSkillWage + 随机溢价。
+  // baseWage 是「新手价」而不是平均价：1 级的人很便宜，熟练度涨上去才变贵。
+  // 这样开局 20 多单的小店也能雇得起一个 3 级制茶师，而 5 级的老师傅工资接近两倍。
   const STAFF_ROLES = [
-    { id: 'prep', name: '备料员', station: 'prep', baseWage: 140, statKeys: ['speed', 'accuracy'], glyph: '刀', color: '#8fb56f' },
-    { id: 'maker', name: '制茶师', station: 'maker', baseWage: 180, statKeys: ['speed', 'accuracy'], glyph: '茶', color: '#e08b5f' },
-    { id: 'packer', name: '打包员', station: 'packer', baseWage: 120, statKeys: ['speed', 'stamina'], glyph: '袋', color: '#d5a13f' },
-    { id: 'rider', name: '骑手', station: 'rider', baseWage: 150, statKeys: ['speed', 'stamina'], glyph: '骑', color: '#6f9fd8' },
-    { id: 'manager', name: '店长', station: 'manager', baseWage: 320, statKeys: ['accuracy', 'stamina'], glyph: '账', color: '#b07fd1' }
+    { id: 'prep', name: '备料员', station: 'prep', baseWage: 45, wageStep: 30, statKeys: ['speed', 'accuracy'], glyph: '刀', color: '#8fb56f' },
+    { id: 'maker', name: '制茶师', station: 'maker', baseWage: 45, wageStep: 36, statKeys: ['speed', 'accuracy'], glyph: '茶', color: '#e08b5f' },
+    { id: 'packer', name: '打包员', station: 'packer', baseWage: 38, wageStep: 26, statKeys: ['speed', 'stamina'], glyph: '袋', color: '#d5a13f' },
+    { id: 'rider', name: '骑手', station: 'rider', baseWage: 40, wageStep: 28, statKeys: ['speed', 'stamina'], glyph: '骑', color: '#6f9fd8' },
+    { id: 'manager', name: '店长', station: 'manager', baseWage: 150, wageStep: 52, statKeys: ['accuracy', 'stamina'], glyph: '账', color: '#b07fd1' }
   ];
 
   // ---------------------------------------------------------------------------
@@ -605,11 +608,12 @@
     prepStart: 480,
     openMinute: 600,
     closeMinute: 1200,
-    // 顾客耐心统一用游戏分钟：普通客 40–65 分钟，VIP 30–50 分钟；
+    // 顾客耐心统一用游戏分钟：普通客 26–46 分钟，VIP 20–34 分钟；
     // 外卖交付窗口 60 分钟。显示与计算都用分钟，不再混用真实秒。
+    // 收紧耐心是「产能约束」的一部分：手速 1.2s/杯仍跟得上，3s/杯开始有压力。
     patience: {
-      walkin: [40, 65],
-      vip: [30, 50],
+      walkin: [26, 46],
+      vip: [20, 34],
       deliveryMinutes: 60
     },
     // 打烊前 N 分钟停止接单；20:00 后进入「收尾」，剩余的单一律做完再打烊（最多再等 closeGraceMin 分钟）。
@@ -637,15 +641,15 @@
     },
     // 需求
     demand: {
-      walkinBase: 12,
-      walkinPerDay: 1.35,
+      walkinBase: 19,
+      walkinPerDay: 2.1,
       starTrafficWeight: 4,
       // 每天实际客流围绕预测值上下波动；口碑越高，区间越窄（见 core.demandVariance）。
       variance: 0.16,
       // 日内节奏：段内权重越大，订单越密。区间覆盖开门到最后点单时间。
       curve: [
         { start: 600,  end: 690,  label: '早市',   weight: 0.6 },
-        { start: 690,  end: 810,  label: '午市',   weight: 1.7 },
+        { start: 690,  end: 810,  label: '午市',   weight: 2.4 },
         { start: 810,  end: 930,  label: '午后',   weight: 0.7 },
         { start: 930,  end: 1080, label: '下午茶', weight: 1.3 },
         { start: 1080, end: 1190, label: '晚市',   weight: 0.6 }
@@ -671,13 +675,15 @@
     // 定价→转化
     pricing: {
       conversionBase: 1.15,
-      conversionPriceWeight: 0.45,
+      conversionPriceWeight: 0.75,
       conversionStarWeight: 0.04,
       conversionMenuWeight: 0.02,
       conversionMenuFree: 4,
       conversionMenuMax: 0.15,
       conversionMin: 0.25,
-      conversionMax: 1.35
+      conversionMax: 1.35,
+      // 定价上限 = 建议价 × maxPriceMult（setPrice 校验用）。
+      maxPriceMult: 1.35
     },
     // 评价 / 小费 / 口碑
     review: {
@@ -688,8 +694,14 @@
       waitWeight: 15,
       qualityWeight: 10,
       lowStarCap: 3.5,
-      repKeep: 0.92,
-      repNew: 0.08,
+      // 口碑惯性：每单只按「本单评分折算值 − 当前口碑」的落差拉动一小步，
+      // 而不是直接向 rating/5*100 收敛。落差越大动得越快；差评方向额外乘
+      // repDownMult（掉下去比爬上来容易）。
+      repNew: 0.035,
+      repGapBoost: 0.6,
+      repDownMult: 1.6,
+      // 每日自然衰减（nextDay 里扣）：不营业、口碑没人维护也会慢慢掉。
+      repDecayPerDay: 0.4,
       tipHigh: 3,
       tipMid: 2,
       tipLow: 1,
@@ -697,6 +709,48 @@
       // 玩家亲手做出的正确杯：评分 +2、堂食小费 +1。
       handmadeBonus: 2,
       handmadeTip: 1
+    },
+    // 口碑四细项（taste / speed / service / value）如何反馈回经营。
+    // 细项是 0–100 的滑动值，partBase 是「中性」值：高于它有加成，低于它有惩罚。
+    // 偏移量 = (细项 − partBase) / 100，范围约 −0.6…+0.4。
+    reputation: {
+      partBase: 60,
+      // value（性价比）→ conversion()：定价贵了真的掉客流。
+      valueConversionWeight: 0.45,
+      // taste（口味）→ baseWalkIns()：好喝才有人来。
+      tasteTrafficWeight: 0.35,
+      // speed（速度）→ 顾客耐心：出杯越慢，客人越坐不住。
+      speedPatienceWeight: 0.45,
+      // service（服务）→ 小费与平台评分恢复。
+      serviceTipWeight: 0.5,
+      servicePlatformRecover: 0.1
+    },
+    // 评级：S/A/B/C。满分 100 = 星级 15 + 口碑 3 + 净利率 8 + 流失 10 + 日均净利 53 + 平台 6 + 净资产 5。
+    // 5 星不再是 S 的充分条件：星级+口碑最多 18 分，S 主要看「规模」（日均净利）
+    // 与健康的净利率/流失率 —— 零投资的店规模上不去，最多 A。
+    // 累计净利 ≤ 0 或背着未还债务时，最高只能拿 A。
+    // 净资产只看「有没有周转余地」，不奖励囤钱不投资。
+    grade: {
+      sMin: 83,
+      aMin: 75,
+      bMin: 52,
+      starWeight: 3,            // 每颗星 3 分，5 星 = 15
+      repWeight: 3,             // 口碑 0–100 → 0–3
+      marginWeight: 8,          // 累计净利率（totals.profit / totals.revenue）达到 marginTarget 得满分
+      marginTarget: 0.6,
+      lossWeight: 10,           // 流失率 0 得满分，lossTarget 时归零，再高为负
+      lossTarget: 0.15,
+      dailyProfitWeight: 53,    // 规模：累计净利 ÷ 已结算天数，达到「当天市场规模下的目标」得满分
+      dailyProfitTarget: 1300,
+      // 无尽模式下客流按 baseWalkIns = walkinBase + walkinPerDay*day 线性增长，
+      // 若仍用固定的 ¥1300/天，评级会随天数自动通胀（第 30 天躺平也能拿 S）。
+      // 这里把目标按「当天客流规模 ÷ 第 15 天客流规模」等比放大，评级才不会随时间漂移。
+      dayScaleFrom: 15,
+      dayScaleExp: 0.75,        // <1：目标随客流增长但慢于客流，避免长局评级通胀/过难
+      platformWeight: 3,        // 已开通平台的平均评分，3 分中性（±2 倍权重）；没开平台不加不减
+      netWorthWeight: 8,        // 净资产（现金 − 应急借款 − 银行贷款）达到 netWorthTarget 得满分
+      netWorthTarget: 3000,
+      debtPenalty: 15           // 有未还债务时的额外扣分（并且评级封顶 A）
     },
     // 营业中操作：同时最多加急的订单数；单日排单上限（防止 UI/模拟被极端活动拖垮）。
     service: { maxPriority: 2, maxPlan: 200 },
@@ -706,6 +760,10 @@
       candidateCount: 3,
       statMin: 1,
       statMax: 5,
+      // 工资 = 角色 baseWage（1 级）+ 主岗每级 wageStep + 第二岗每级 secondSkillWage + 随机溢价。
+      // 新手便宜、老师傅贵，所以开局雇 3 级的人不肉疼，后期请 5 级才要权衡。
+      secondSkillWage: 8,
+      wageJitter: 12,
       // 单杯制作时间（真实秒）＝ 工序量 × makeWorkloadSeconds ÷ 熟练度 ÷ 封口机 ÷ 音乐 × 疲劳。
       // 调小整体加快；0.6 时 3 级制茶师做一杯约 3–6 秒（顾客最短耐心为 20 秒）。
       makeWorkloadSeconds: 0.6,

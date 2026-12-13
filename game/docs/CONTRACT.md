@@ -1,4 +1,4 @@
-# 半糖日常 2.1 · 核心契约（Core/UI）
+# 半糖日常 2.2 · 核心契约（Core/UI）
 
 正式游戏文件：`game/`。数据文件 `game/js/data.js`（`MT.Data`），统合模拟 `game/js/core.js`（`MT.Core`）。
 此契约面向实现者：状态字段和函数签名不得随意改名；如必须改，先改契约并通知集成者。
@@ -13,7 +13,7 @@
   locationId: 'alley',
   chain: { branches: [], max: 2, nextId: 1 },
   cash: 3000, debt: 0, rep: 60,
-  repParts: { taste: 60, speed: 60, service: 60, value: 60 }, // 口碑细项（口味/速度/服务/性价比）
+  repParts: { taste: 60, speed: 60, service: 60, value: 60 }, // 口碑细项（口味/速度/服务/性价比），会真的影响需求，见 §3
   weatherId: 'sunny', eventId: null,
   clock: { minute: 480, paused: false }, // 游戏分钟：08:00=480，10:00=600，20:00=1200
   research: {
@@ -63,8 +63,16 @@
   closing: { wasteChoice: null, wages: 0, wasteCost: 0, loan: 0 },
   stats: {
     served: 0, lost: 0, cancelled: 0, revenue: 0, tips: 0, perfect: 0, good: 0, bad: 0,
-    reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0
+    reviews: [], totalWait: 0, byDrink: {}, deliveries: 0, lateDeliveries: 0,
+    // 保质期统计：营业中/准备阶段过期的批次数与份数（tick 里自动累加）。
+    expiredBatches: 0, expiredServings: 0
   },
+  totals: { served: 0, revenue: 0, profit: 0, losses: 0, days: 0 },
+  // 每日汇总历史：settleDay 时 push 一条，sanitize 只保留最近 120 天；旧档缺字段时给 []。
+  dayHistory: [{
+    day: 1, revenue: 0, profit: 0, served: 0, lost: 0, rep: 60,
+    cash: 3000, debt: 0, grade: 'C', weatherId: 'sunny', eventId: null
+  }],
   flags: { tutorialDone: false, endingSeen: false, staffHiring: false },
   settings: { sound: true, motion: true }
 }
@@ -106,12 +114,34 @@ targetCup = { size, sugar, ice, milk, foam, fruit, toppings:[], syrup, extraTopp
 
 ### 基础/时间
 - `newGame(seed?)` → GameState（初始 4 款饮品、starter 原料、3,000 现金、day1 prep，clock=480）。
-- `tick(state, dtRealSeconds)` → `{events:[...]}`：按 `gameMinutesPerSecond` 推进时间；处理备料任务、订单耐心、员工制作、打包、骑手、外卖、顾客生成。**打烊前 `lastOrderBeforeClose`（默认 10）分钟停止进新客**；20:00 起进入「收尾」，等队列清空或超过 `closeGraceMin`（默认 60 分钟）才进入 closing。`state.clock.paused` 时只返回空。
+- `tick(state, dtRealSeconds)` → `{events:[...]}`：按 `gameMinutesPerSecond` 推进时间；处理备料任务、订单耐心、员工制作、打包、骑手、外卖、顾客生成、批次过期。**打烊前 `lastOrderBeforeClose`（默认 10）分钟停止进新客**；20:00 起进入「收尾」，等队列清空或超过 `closeGraceMin`（默认 60 分钟）才进入 closing。`state.clock.paused` 时只返回空。
+
+#### tick 事件（UI 的唯一实时反馈通路）
+
+App 每 tick 把 `events` 分发给 `MT.UI.Shell.onEvents` 与 `MT.UI.Service.onEvents`（两者都可以不实现，App 用 `typeof === 'function'` 守卫）。**事件只用于「发生了什么」的播报和动画，不要拿它改写 state**——state 已经由 Core 改完了。
+
+| type | 字段 | 触发 |
+|---|---|---|
+| `order_arrive` | `order` | 新订单进入队列 |
+| `order_done` | `order` | 订单完成（出杯/送达） |
+| `order_lost` | `order`, `reason`('patience'\|'late'\|'closed'\|'stockout') | 订单流失 |
+| `stockout` | `order`, `missing[]` | 因缺料流失（`order_lost` 的子集，额外播报） |
+| `staff_error` | `staffId`, `order`, `errors[]` | 员工做错一杯 |
+| `delivery_done` | `order`, `platform`, `late` | 外卖送达 |
+| `platform_rating` | `platform`, `from`, `to`, `delta`, `reason` | 平台评分变化 |
+| `prep_ready` | `task`, `batch` | 备料可以起锅（perfect 窗口） |
+| `batch_expired` | `ingredientId`, `servings` | 营业中/准备中批次过期 |
+| `phase` | `phase`('closing') | 自动进入打烊收尾 |
+| `toast` | `message` | 需要给玩家一句提示（例如自动打烊失败原因） |
+
+新增事件类型时，必须同时在 `app.js` 的 `dispatchEvents` / `collectNotice` 里确认它有落点（要么被明确处理，要么降级成一条通知），否则玩家看不到。
 - `forecast(state)` → `{ walkins, walkinOrders, deliveryOrders, groupBuyOrders, conversion, expectedOrders, byDrink:[...], mix:[...], demandRange:{low,high,variance}, walkinRange, deliveryRange, orderCap, actual, window, menuBreadth, novelty:[], noveltyTraffic, avgMargin, avgPrice, expectedRevenue, expectedGross }`。**纯函数**：不调用 `rand`，同一 state 连续调用结果一致。
 - `openShop(state)` → 校验菜单/至少 1 杯可做/未过最后点单时间（最后点单前至少留 10 分钟营业）；**掷一次实际需求**写入 `state.service.planStats`，按日内曲线排单；设 phase=service、clock.minute=开当前分钟、service.started=true；最后一单早于 `CLOSE_MIN - lastOrderBeforeClose`。返回 `{ok, plan, forecast, actual}`。
 - `closeDay(state, wasteChoice?)` → 进入 closing/计算打烊数据（工资、废料、水电）；`wasteChoice` 为 `recycle|discard|null`。
-- `settleDay(state)` → 计算日结、应用工资/房租/借款、phase=settle、返回 `{summary}`；summary 含 `income, variableCosts, grossProfit, grossMargin, fixedCosts, profit, campaignCost, bankInterest, wageGross, wageDiscount, drinkSales:[{drinkId,cups,revenue,cost,gross,marginPct}]`。活动成本计入变动成本，已付贷款利息计入固定成本（本金还款另见 `bankRepaid`）。`nextDay(state)` → day++、phase=prep、clock=480、刷新天气/事件/候选、保留研发/设备/员工/存料？（打烊后剩余批次过期，不保留）。
-- `grade(state)` → `'S'|'A'|'B'|'C'`。
+- `settleDay(state)` → 计算日结、应用工资/房租/借款、phase=settle、返回 `{summary}`；summary 含 `income, variableCosts, grossProfit, grossMargin, fixedCosts, profit, campaignCost, bankInterest, wageGross, wageDiscount, drinkSales:[{drinkId,cups,revenue,cost,gross,marginPct}], expiredBatches, expiredServings`。活动成本计入变动成本，已付贷款利息计入固定成本（本金还款另见 `bankRepaid`）。同时往 `state.dayHistory` push 一条当日汇总（保留最近 120 天）。
+- `nextDay(state)` → day++、phase=prep、clock=480、刷新天气/事件/候选、保留研发/设备/员工（打烊后剩余批次不保留）、口碑按 `BALANCE.review.repDecayPerDay` 自然衰减。**不再有「第 15 天强制结局」**：任何天数都照常进入下一天。
+- `retire(state)` → 玩家主动结业。**只能在 `phase==='prep'` 调用**（其它阶段返回 `{ok:false, reason}`，不改状态）；成功时 `phase='ending'`、`flags.endingSeen=true`，返回 `{ok, grade, day, score, parts}`。结业后仍可用 `nextDay()` 继续无尽经营。
+- `grade(state)` → `'S'|'A'|'B'|'C'`；`gradeScore(state)` → `{score, parts:{stars, rep, margin, loss, scale, platform, netWorth, debt}, grade, capped, stars, margin, lossRate, dailyProfit, debt, days}`，全部用 `totals` 累计值（无尽模式下天数不固定，单日数字没有可比性）。公式见 §3。
 
 ### 位置 / 连锁
 - `locationOf(state)` / `locationRent(state)` / `relocationOptions(state)`。
@@ -139,10 +169,10 @@ targetCup = { size, sugar, ice, milk, foam, fruit, toppings:[], syrup, extraTopp
 - `collectPrepTask(state, taskId, timing?)` → `{ok, batch, quality}`：在 perfect 窗口内为 100，窗口外 80，自动 60；生成 batches；未解锁/未到期/重复拒绝。
 - `availableServings(state, ingredientId)` → 可用批次的份数总和（pantry 原料返回 Infinity 或很大值）。
 - `consumeIngredient(state, ingredientId, n=1)` → 按先到期先消耗；pantry 只扣成本（由调用方从现金扣）。
-- `expireBatches(state)` → 移除过期批次；打烊时调用。
+- `expireBatches(state)` → 移除过期批次并累加 `stats.expiredBatches / stats.expiredServings`，返回本次过期的批次数。**`tick` 在 prep 与 service 阶段都会调用**（不再只在打烊时清一次）；`batchList` / `availableServings` / `canConsumeCup` 也按 `expiresAt > clock.minute` 过滤，所以营业中备多了是真的会报废，冷柜（`shelfMult`）才有意义。`consumeCup` 仍按 `expiresAt` 升序取最早批次。
 
 ### 定价/团购/宣传
-- `setPrice(state, drinkId, {price?, deliveryPrice?})`。
+- `setPrice(state, drinkId, {price?, deliveryPrice?})` → 价格必须在 `[1, 建议价 × BALANCE.pricing.maxPriceMult(1.35)]` 之间，超出返回 `{ok:false, reason}`。
 - `toggleMenuDrink(state, drinkId, active)`。
 - `addCampaign(state, spec)` / `removeCampaign(state,id)`：扣固定成本；校验折扣/限额；同渠道最多 2 个。
 - `forecast` 已列。
@@ -195,22 +225,32 @@ targetCup = { size, sugar, ice, milk, foam, fruit, toppings:[], syrup, extraTopp
   - 品质 10：`avg(batch quality)/100*10`（pantry 按 100）。
   - 总分 100；核心项错时总评上限 3.5 星。
   - `rating = clamp(1 + 4*score/100, 1, 5)`。
-- 店铺 `rep` 0–100：每单按 `rep = clamp(rep*(1-w) + rating/5*100*w, 0,100)`，`w=.08`（差评 rating<3.5 时再按店长 `repShield` 减弱；好评时按环境 `repGain` 提升）；星级 `starsForRep`。
+- 店铺 `rep` 0–100（**口碑惯性**）：每单按「本单评分折算值与当前口碑的落差」拉动，而不是直接向 `rating/5*100` 收敛：
+  - `target = rating/5*100`，`gap = target - rep`，`rep = clamp(rep + gap*w, 0, 100)`；
+  - `w = BALANCE.review.repNew(.035) * (1 + repGapBoost(.6)*|gap|/100) * 方向系数`；
+  - 方向系数：`gap<0`（掉口碑）= `repDownMult(1.6) * (1 - 店长 repShield)`；`gap>=0` = `(1 + 环境 repGain) * 事件 repMult`。
+  - 另有每日自然衰减：`nextDay` 里 `rep` 与四个细项各减 `BALANCE.review.repDecayPerDay(.4)`。
+  - 星级 `starsForRep`。
 - 口碑细项 `repParts`（口味/速度/服务/性价比，各 0–100，每单按 `part*0.9 + 本单分*0.1` 滑动）：
   - 口味 `100 - 不符项*18 + (品质-60)*.12`；速度 `100*(1-等待比例)`；
-  - 服务 `100 - 做错项*12 - (顺序不对?6:0)`；性价比 `60 + (rating-3)*15 + (1-实收/建议价)*40`。
+  - 服务 `100 - 做错项*12 - (顺序不对?6:0)`；性价比 `60 + (1-实收/建议价)*55 + (品质-80)*.25`（只看贵不贵、料好不好，不混入总评）。
   - 流失会额外拉低速度 −6、服务 −4。
-- 小费：rating ≥4.5 → 3，≥3.5 → 2，≥2.5 → 1，否则 0；VIP ×2；错误低评不给小费。
+- **四细项会真的改变经营**（系数在 `BALANCE.reputation`，`offset = (细项 - partBase(60))/100`）：
+  - `value` → `conversion()`：`+ valueConversionWeight(.45) * offset`（定价贵了真的掉客流）；
+  - `taste` → `baseWalkIns()`：`× clamp(1 + tasteTrafficWeight(.35) * offset, .5, 1.5)`；
+  - `speed` → 顾客耐心：`× clamp(1 + speedPatienceWeight(.45) * offset, .5, 1.5)`；
+  - `service` → 堂食小费 `× clamp(1 + serviceTipWeight(.5) * offset, 0, 2)`，以及外卖平台评分恢复 `+ servicePlatformRecover(.1) * offset`。
+- 小费：rating ≥4.5 → 3，≥3.5 → 2，≥2.5 → 1，否则 0；VIP ×2；错误低评不给小费；再乘上面的 service 系数（手作 +1 在乘完之后加）。
 - 需求：
   - `demandVariance = 0.16 * clamp(1 - (stars-3)*.05, .7, 1.2)`；`forecast` 给 `demandRange`（预计 ±方差），开门时 `factor = 1 + (rand*2-1)*variance` 生成实际堂食；外卖用一半方差独立掷骰。实际值写入 `service.planStats`。
   - 日内曲线：`BALANCE.demand.curve` 五段（早市/午市/午后/下午茶/晚市），按「段权重 × 时长」的 CDF 做分层分位排单；开门后第一单固定在 `firstAt`，避免开门干等。
   - `menuBreadth = 1 + min(.25, max(0, 在售款数 - 4) * .03)`；`noveltyTraffic = 1 + min(.10, 新品数 * .02)`（新品 = 上架 3 天内的饮品）；`envDemand = 1 + 座位等级*.03`。
   - 天气/事件偏好：`drinkAffinity = clamp(Π weather.tagBias × event.tagBias for drink.tags, .5, 1.6)`，参与 `chooseDrink`、`forecast.byDrink` 与 `priceImpact`；`conversion` 的价格指数除以事件 `budgetMult`；备料成本乘 `costMult`；外卖基础单量乘 `platformMult`；好评口碑权重乘 `repMult`。
-  - `baseWalkIns = round((12 + day*1.35 + (stars-3)*4 + campaignTraffic + eventAdd) * weather.demandMult * weekendMult * lateMult * menuBreadth * noveltyTraffic * envDemand)`。
-  - `priceIndex = 在售均价 / 在售建议均价`，高于 1 时按环境 `priceTolerance` 收窄惩罚；`conversion = clamp(1.15 - .45*(tolerantIndex-1) + (stars-3)*.04 + min(.15, max(0,(activeCount-4))*.02), .25, 1.35)`。
+  - `baseWalkIns = round((BALANCE.demand.walkinBase(19) + day*BALANCE.demand.walkinPerDay(2.1) + (stars-3)*4 + campaignTraffic + eventAdd) * weather.demandMult * weekendMult * lateMult * menuBreadth * noveltyTraffic * envDemand * 口味细项倍率 * location.demandMult)`。
+  - `priceIndex = 在售均价 / 在售建议均价`，高于 1 时按环境 `priceTolerance` 收窄惩罚；`conversion = clamp(1.15 - BALANCE.pricing.conversionPriceWeight(.75)*(tolerantIndex-1) + (stars-3)*.04 + 性价比细项偏移*valueConversionWeight + min(.15, max(0,(activeCount-4))*.02), .25, 1.35)`。
   - 堂食订单 = round(baseWalkIns * conversion)；团购按活动 `orderBoost`/quota 加；外卖按平台基础量 × 平台评分/5 × 菜单吸引力 × menuBreadth × noveltyTraffic × envDemand；每天从 10 点起按节奏生成，最后点单时间后不再生成。
   - 点单：`chooseDrink` 按 `priceAttract(售价, 建议价)` 加权，新品期内权重 ×1.6。
-  - 顾客耐心 = `round(random(40..65) * env.patienceMult)` 游戏分钟；VIP 区间 30–50 分钟。`tick` 中按 `dt * gameMinutesPerSecond` 扣减。外卖交付窗口 = 60 游戏分钟（`BALANCE.patience.deliveryMinutes`），`waitedRatio` 按该窗口归一化。
+  - 顾客耐心 = `round(random(BALANCE.patience.walkin[26,46]) * env.patienceMult * 速度细项倍率)` 游戏分钟；VIP 区间 `BALANCE.patience.vip[20,34]` 分钟。`tick` 中按 `dt * gameMinutesPerSecond` 扣减。外卖交付窗口 = 60 游戏分钟（`BALANCE.patience.deliveryMinutes`），`waitedRatio` 按该窗口归一化。
   - 所有订单价格取 menu 价；团购/外卖应用渠道价和折扣。
   - 员工选单：`priority` 单优先，再按 `createdAt` 最早；营业页排队列表也把加急单排在最前。
   - 退单：`loseOrder(...,'cancelled')` 口碑 −1.5、速度 −2、服务 −2，外卖平台评分 −0.1，不计 `lateDeliveries`；仍计入 `lost`，缺料时也计入 `stockoutLost`。
@@ -222,6 +262,30 @@ targetCup = { size, sugar, ice, milk, foam, fruit, toppings:[], syrup, extraTopp
 - 员工体力：每杯按 `1.1 + cupWorkload*.12` 扣，上班每秒 −.055，待命每秒 +.6，休息每秒 +5；体力 ≤8 自动休息，回到 45 回岗。出错率 `clamp(.2 - accuracy*.035 - 封口机*.05 - 店长errorCut + 疲劳(体力<40 +.015 / <20 +.03), .01, .20)`。
 - 外卖：平台抽成 15/18%，平台骑手 3 元/单，自聘骑手日薪；超时评分 −0.2/单，错误 −0.3；平台评分 1–5，影响次日订单；店长在岗时每次成功配送向 5 分恢复更多。
 - 打烊：`wasteOptions(state).recycle.cost = round((8 + ceil(servings*.4)) * (1 - 店长wasteDiscount))`；`payWages` 实付 = 原工资 × (1 - 店长wageDiscount)。
+
+### 评级公式（`gradeScore(state)`，系数在 `BALANCE.grade`）
+
+全部用 `totals` 累计值，适配任意天数（无尽模式）：
+
+| 项 | 公式 | 满分 |
+|---|---|---|
+| `stars` | `starsForRep(rep) × starWeight(3)` | 15 |
+| `rep` | `clamp(rep/100,0,1) × repWeight(3)` | 3 |
+| `margin` | `clamp(累计净利率 / marginTarget(.6), -1, 1) × marginWeight(8)`，净利率 = `totals.profit / totals.revenue` | 8 |
+| `loss` | `clamp(1 - 流失率 / lossTarget(.15), -1, 1) × lossWeight(10)`，流失率 = `totals.losses / (served + losses)` | 10 |
+| `scale` | `clamp(日均净利 / 日目标, -1, 1) × dailyProfitWeight(53)`，日均净利 = `totals.profit / max(1, totals.days)`；**日目标 = `dailyProfitTarget(1300) × gradeDayScale(state)`** | 53 |
+| `platform` | 已开通平台平均评分：`clamp((rating-3) × platformWeight(3), ±6)`；没开平台不加不减 | 6 |
+| `netWorth` | `clamp((cash - 应急借款 - 银行贷款) / netWorthTarget(3000), -1, 1) × netWorthWeight(8)` | 8 |
+| `debt` | 有未还债务时 `-debtPenalty(15)` | 0 |
+
+**`gradeDayScale(state)`**（系数 `BALANCE.grade.dayScaleFrom/dayScaleExp`）：
+`(walkinBase + walkinPerDay × day) / (walkinBase + walkinPerDay × dayScaleFrom)`，取 `dayScaleExp(0.75)` 次幂，下限 1。
+只算客流基数随天数的增长（不含口碑/天气/活动），目的是让评级**不随天数漂移**：取消 15 天上限后，营收会随客流线性增长，若日目标固定，第 30 天躺平也能自动升 S；若 1:1 跟着客流放大，每单毛利被工资与废料摊薄，30 天后谁都拿不到 S。`dayScaleExp < 1` 是两者之间。
+
+- 字母：`score ≥ sMin(83)` → S，`≥ aMin(75)` → A，`≥ bMin(52)` → B，否则 C。
+- **硬性封顶**：累计净利 ≤ 0（亏钱）或有未还债务时，最高只能拿 A（`capped=true`）。
+- 5 星不再是 S 的充分条件：星级 + 口碑最多 18 分，S 主要看「规模」（日均净利）与健康的净利率/流失率 —— 零投资的店规模上不去。
+- 净资产只看「有没有周转余地」，不奖励囤钱不投资。
 
 ## 4. UI 契约（供 UI 模块使用）
 

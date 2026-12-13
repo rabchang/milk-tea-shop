@@ -69,11 +69,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 }
 .demo-tag{display:inline-flex;align-items:center;gap:7px;font-weight:900;white-space:nowrap;letter-spacing:.03em}
 .demo-tag i{width:7px;height:7px;border-radius:50%;background:var(--mango);box-shadow:0 0 0 3px rgba(242,180,65,.18)}
-.demo-nav{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;min-width:0}
-.demo-nav::-webkit-scrollbar{display:none}
-.demo-nav a{padding:4px 10px;border-radius:999px;color:#e9dac4;white-space:nowrap;transition:background .15s,color .15s}
-.demo-nav a:hover{background:rgba(255,255,255,.1);color:#fff}
-.demo-nav a.is-active{background:var(--cream);color:var(--ink);font-weight:900}
 .demo-note{margin-left:auto;color:#bca98f;white-space:nowrap;font-size:11px}
 
 /* ---------- HUD ---------- */
@@ -319,7 +314,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 .prep-line{display:flex;align-items:center;gap:6px;min-width:0}
 .prep-line strong{font-size:12.5px;font-weight:900;white-space:nowrap}
 .special-mark{font-size:10.5px;font-weight:900;padding:1px 4px;border-radius:4px;background:var(--mango);border:1px solid var(--ink);white-space:nowrap}
-.prep-tags{font-size:10.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .prep-controls{display:flex;align-items:center;gap:11px;flex-wrap:wrap;margin-top:2px}
 .stepper{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:var(--ink-2);font-weight:700;white-space:nowrap}
 .stepper b{font-size:12px;color:var(--ink);font-weight:900;min-width:18px;text-align:right;font-variant-numeric:tabular-nums}
@@ -383,7 +377,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 .menu-cup{flex:0 0 auto;width:40px;height:52px;display:grid;place-items:center}
 .menu-cup .cup-svg{width:38px;height:auto}
 .menu-card-name{font-size:12.5px;font-weight:900;line-height:1.2;margin-top:3px;padding-right:6px}
-.menu-card-tags{font-size:10.5px;color:var(--ink-3);font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .menu-card-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:2px}
 .menu-price{font-size:13px;font-weight:900;font-variant-numeric:tabular-nums}
 .match-pill{font-size:10.5px;font-weight:900;padding:2px 5px;border-radius:5px;border:1.5px solid var(--ink);white-space:nowrap}
@@ -391,7 +384,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 .match-pill.good{background:var(--mango)}
 .match-pill.okay{background:#e6dcf7}
 .match-pill.miss{background:#ffdbe4}
-.matched-line{font-size:10.5px;color:var(--ink-2);font-weight:700;min-height:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .soldout-stamp{
   position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;
   font-size:15px;font-weight:900;letter-spacing:.22em;color:var(--ink);opacity:.5;transform:rotate(-12deg)
@@ -576,14 +568,13 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 }
 .toast.is-show{opacity:1;transform:translate(-50%,0)}
 .cup-svg{display:block}
-.menu-card-name,.menu-card-tags{display:block}
+.menu-card-name{display:block}
 #service-live{display:flex;flex-direction:column;gap:9px;min-width:0}
 .menu-service-card{padding:11px 12px}
 .stage-customer .speech{max-height:96px;overflow:hidden}
 .margin-flag{white-space:nowrap}
 @media (max-width:760px){
   .margin-flag{display:none}
-  .prep-tags{max-width:120px}
   .special-row{gap:4px}
 }
 .error-banner{
@@ -634,7 +625,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
   .demo-bar{padding:5px 11px;gap:9px}
   .demo-note{display:none}
   .demo-tag{font-size:10.5px}
-  .demo-nav a{padding:4px 8px;font-size:11px}
   .hud{width:calc(100% - 24px);margin-top:10px;padding:10px 11px;gap:9px;border-radius:16px}
   .hud-divider{display:none}
   .brand{order:1}
@@ -682,7 +672,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
   .prep-cup{width:33px;height:44px}
   .prep-cup .cup-svg{width:31px}
   .prep-line strong{font-size:11.5px}
-  .prep-tags{font-size:10.5px}
   .prep-controls{gap:8px}
   .step-btn{width:30px;height:30px;border-radius:7px;font-size:14px}
   .stepper{font-size:10.5px}
@@ -701,10 +690,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
   .menu-cup{width:32px;height:43px}
   .menu-cup .cup-svg{width:30px}
   .menu-card-name{font-size:11px}
-  .menu-card-tags{font-size:10.5px}
   .menu-price{font-size:11.5px}
   .match-pill{font-size:10.5px;padding:1px 4px}
-  .matched-line{font-size:10.5px}
   .service-actions{gap:5px}
   .service-actions .btn-sm{min-height:38px;padding:0 11px;font-size:11px}
   .service-count{font-size:10.5px}
@@ -968,14 +955,6 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--berry);outline-offs
 .opt-btn .stock{font-size:10.5px;font-weight:700;opacity:.7;margin-left:1px}
 .opt-btn .dot{width:5px;height:5px}
 .opt-btn.is-active .dot{box-shadow:0 0 0 1px rgba(255,255,255,.4)}
-.opt-btn.is-pulse{animation:pulseInk .25s ease-out}
-@keyframes pulseInk{0%{transform:scale(.95)}100%{transform:scale(1)}}
-.emergency-line{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 7px;
-  border:1.5px dashed #e4a0ae;border-radius:7px;background:#fff4f6;font-size:10.5px;
-  color:#8c3348;font-weight:700
-}
-.emergency-line button{min-height:24px;padding:0 7px;border:1.5px solid var(--ink);border-radius:5px;background:var(--mango);font-size:10.5px;font-weight:900}
 .station-note{font-size:10.5px;color:var(--ink-3);font-weight:600;line-height:1.5;margin-top:1px}
 .station-guide{display:flex;align-items:flex-start;gap:7px;flex-wrap:wrap;padding:6px 8px;border:1.5px dashed #d8c1a7;border-radius:7px;background:#fbf3e6;font-size:10.5px;line-height:1.5;color:var(--ink-2)}
 .station-guide b{font-size:10.5px;color:var(--ink);font-weight:900;white-space:nowrap}

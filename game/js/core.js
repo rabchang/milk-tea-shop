@@ -49,14 +49,17 @@
   const PRICING = B.pricing || {};
   const SERVICE_CFG = B.service || {};
   const REVIEW_CFG = B.review || {};
+  const REPUTATION_CFG = B.reputation || {};
   const MAX_PRIORITY = Math.max(1, num(SERVICE_CFG.maxPriority, 2));
+  // 无尽模式：天数不再有 15 天上限，存档里的天数相关字段统一按这个上限夹。
+  const MAX_DAY = 99999;
   const MAX_PLAN = Math.max(1, Math.round(num(SERVICE_CFG.maxPlan, 200)));
   const HANDMADE_BONUS = Math.max(0, num(REVIEW_CFG.handmadeBonus, 2));
   const HANDMADE_TIP = Math.max(0, num(REVIEW_CFG.handmadeTip, 1));
   // 日内节奏的兜底：data.js 缺失时也按同样的双峰曲线排单。
   const DEFAULT_DEMAND_CURVE = [
     { start: 600, end: 690, label: '早市', weight: 0.6 },
-    { start: 690, end: 810, label: '午市', weight: 1.7 },
+    { start: 690, end: 810, label: '午市', weight: 2.4 },
     { start: 810, end: 930, label: '午后', weight: 0.7 },
     { start: 930, end: 1080, label: '下午茶', weight: 1.3 },
     { start: 1080, end: 1190, label: '晚市', weight: 0.6 }
@@ -90,6 +93,9 @@
   const TEMP_WAGE_MULT = Math.max(.1, num(B.staff && B.staff.tempWageMult, .72));
   const TEMP_SKILL_MIN = clamp(num(B.staff && B.staff.tempSkillMin, 2), 1, 5);
   const TEMP_SKILL_MAX = clamp(num(B.staff && B.staff.tempSkillMax, 4), TEMP_SKILL_MIN, 5);
+  // 工资梯度：主岗每级加角色 wageStep，第二岗每级加这个固定值。
+  const SECOND_SKILL_WAGE = Math.max(0, num(B.staff && B.staff.secondSkillWage, 8));
+  const WAGE_JITTER = Math.max(0, num(B.staff && B.staff.wageJitter, 12));
   const AUTO_PREP_BELOW = Math.max(1, num(B.staff && B.staff.autoPrepBelow, 3));
   const AUTO_PREP_BATCHES = clamp(num(B.staff && B.staff.autoPrepBatches, 1), 1, 3);
   // 出杯速度：单杯秒数 = 工序量 × MAKE_WORKLOAD_SECONDS ÷ 熟练度 ÷ 设备 ÷ 环境 × 疲劳。
@@ -141,6 +147,24 @@
   function fmtMoney(n) { const s = n < 0 ? '−' : ''; return s + '¥' + Math.abs(round(n)).toLocaleString('zh-CN'); }
 
   // ---------------------------------------------------------------
+  // 口碑四细项 → 经营反馈
+  // 细项（taste/speed/service/value）不再只是「写给人看」：它们会真的改变
+  // 转化率、客流、顾客耐心、小费与平台评分恢复。系数全在 BALANCE.reputation。
+  // ---------------------------------------------------------------
+  function repPart(state, key) {
+    const parts = state && state.repParts;
+    const raw = parts && Number.isFinite(Number(parts[key])) ? Number(parts[key]) : num(state && state.rep, 60);
+    return clamp(raw, 0, 100);
+  }
+  // 细项相对中性值的偏移：高于 partBase 为正，低于为负，范围约 -0.6…+0.4。
+  function repPartOffset(state, key) {
+    return (repPart(state, key) - num(REPUTATION_CFG.partBase, 60)) / 100;
+  }
+  function repPartMult(state, key, weight, lo, hi) {
+    return clamp(1 + num(weight, 0) * repPartOffset(state, key), lo == null ? 0 : lo, hi == null ? 2 : hi);
+  }
+
+  // ---------------------------------------------------------------
   // deterministic RNG
   // ---------------------------------------------------------------
   function rand(state) {
@@ -161,6 +185,79 @@
       if (r <= 0) return e.value;
     }
     return entries[entries.length - 1].value;
+  }
+
+  // ---------------------------------------------------------------
+  // tick 事件流
+  // tick 期间把「状态真的变了」的那一刻翻译成结构化事件，UI 只读事件、不扫状态。
+  // 用模块级 sink 而不是改函数签名：expireBatches / reviewOrder / loseOrder 都是
+  // 对外导出、被测试和 UI 直接调用的 API，返回值不能动。sink 为 null 时 emit 是
+  // 空操作，所以 tick 之外（玩家手动出杯、主动退单、测试直接调 API）不会产生事件。
+  // 事件只在状态真正变化的时刻发一次，不做每 tick 轮询重发。
+  // ---------------------------------------------------------------
+  let eventSink = null;
+  function emit(ev) { if (eventSink && ev) eventSink.push(ev); }
+  function emitPlatformRating(state, platformId, from, to, reason) {
+    if (!platformId) return;
+    const a = round2(num(from, 5));
+    const b = round2(num(to, 5));
+    if (a === b) return; // 评分没变就不发
+    emit({ type: 'platform_rating', t: now(state), platform: platformId, from: a, to: b, delta: round2(b - a), reason });
+  }
+  function customerNameOf(order) { return (order && order.customer && order.customer.name) || ''; }
+  function isVip(order) { return !!(order && order.customer && order.customer.vip); }
+  // 「订单在等料」是持续状态，不是边沿：按 state 对象记住已经报过的订单，只在
+  // 刚变成缺料时发一次；解除缺料后再次缺料会重新发。
+  const stockoutWatch = new WeakMap();
+  function missingIngredientIds(state, cup) {
+    const out = [];
+    for (const id of cupIngredientIds(cup)) {
+      const i = ing(id);
+      if (!i || (!i.pantry && availableServings(state, id) < 1)) out.push(id);
+    }
+    return out;
+  }
+  function scanStockouts(state) {
+    let watch = stockoutWatch.get(state);
+    if (!watch) { watch = new Set(); stockoutWatch.set(state, watch); }
+    const blocked = new Set();
+    for (const o of state.orders) {
+      if (o.status !== 'queued' && o.status !== 'making') continue;
+      if (!o.targetCup) continue;
+      const missing = missingIngredientIds(state, o.targetCup);
+      if (!missing.length) continue;
+      blocked.add(o.id);
+      if (watch.has(o.id)) continue;
+      emit({
+        type: 'stockout', t: now(state),
+        orderId: o.id, drinkId: o.drinkId, orderType: o.type,
+        missing: missing.slice(),
+        missingNames: missing.map(id => (ing(id) && ing(id).name) || id)
+      });
+    }
+    watch.clear();
+    blocked.forEach(id => watch.add(id));
+  }
+  // 备料「刚出锅」：比较 tick 前后的就绪集合，只报新增的，避免每 tick 重复。
+  function readyTaskIds(state) {
+    const t = now(state);
+    const ids = new Set();
+    for (const task of (state.prepTasks || [])) {
+      if (num(task.readyAt, Infinity) <= t) ids.add(task.id);
+    }
+    return ids;
+  }
+  function emitPrepReady(state, alreadyReady) {
+    const t = now(state);
+    for (const task of (state.prepTasks || [])) {
+      if (alreadyReady.has(task.id)) continue;
+      if (num(task.readyAt, Infinity) > t) continue;
+      emit({
+        type: 'prep_ready', t,
+        taskId: task.id, ingredientId: task.ingredientId, station: task.station,
+        batches: num(task.batches, 1)
+      });
+    }
   }
 
   // ---------------------------------------------------------------
@@ -229,9 +326,11 @@
         wasteCups: 0, prepCost: 0, serveCost: 0, campaignCost: 0, bankInterest: 0, wages: 0, platformFees: 0,
         orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
         stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
+        expiredBatches: 0, expiredServings: 0,
         history: []
       },
       totals: { served: 0, revenue: 0, profit: 0, losses: 0, days: 0 },
+      dayHistory: [],
       flags: { tutorialDone: false, endingSeen: false, staffHiring: false, staffCap1: false, staffCap2: false, platformBlue: false, platformYellow: false },
       settings: { sound: true, motion: true, speed: 1 }
     };
@@ -586,7 +685,9 @@
   // drink availability / stock
   // ---------------------------------------------------------------
   function batchList(state, ingredientId) {
-    return state.batches.filter(b => b.ingredientId === ingredientId && b.servings > 0);
+    // 过期批次直接看不见：营业中备多了是真的会报废，冷柜（shelfMult）才有意义。
+    const t = now(state);
+    return state.batches.filter(b => b.ingredientId === ingredientId && b.servings > 0 && num(b.expiresAt, Infinity) > t);
   }
   function availableServings(state, ingredientId) {
     const i = ing(ingredientId);
@@ -805,9 +906,30 @@
   }
   let batchSeq = 0;
   function expireBatches(state) {
-    const before = state.batches.length;
-    state.batches = state.batches.filter(b => b.expiresAt > now(state) && b.servings > 0);
-    return before - state.batches.length;
+    const t = now(state);
+    let expired = 0;
+    let servings = 0;
+    const keep = [];
+    for (const b of state.batches) {
+      if (b.servings > 0 && num(b.expiresAt, Infinity) > t) { keep.push(b); continue; }
+      // servings <= 0 的批次只是被用光了，不算过期、不发事件。
+      if (b.servings > 0) {
+        expired++;
+        servings += b.servings;
+        emit({
+          type: 'batch_expired', t,
+          ingredientId: b.ingredientId, servings: num(b.servings, 0),
+          station: b.station || prepStationFor(b.ingredientId), batchId: b.id
+        });
+      }
+    }
+    state.batches = keep;
+    if (expired) {
+      const stats = state.stats || (state.stats = {});
+      stats.expiredBatches = num(stats.expiredBatches, 0) + expired;
+      stats.expiredServings = num(stats.expiredServings, 0) + servings;
+    }
+    return expired;
   }
   function prepTaskStatus(state, task) {
     const p = prepTaskProgress(state, task);
@@ -1047,6 +1169,8 @@
       num(PRICING.conversionBase, 1.15) -
       num(PRICING.conversionPriceWeight, .45) * (index - 1) +
       (stars - 3) * num(PRICING.conversionStarWeight, .04) +
+      // 性价比细项：长期定价偏贵会把 value 拉低，转化率跟着掉（而不是只体现在评价文字里）。
+      num(REPUTATION_CFG.valueConversionWeight, .45) * repPartOffset(state, 'value') +
       menuBonus,
       num(PRICING.conversionMin, .25),
       num(PRICING.conversionMax, 1.35)
@@ -1057,9 +1181,11 @@
     const ev = eventObj(state);
     const eventAdd = ev ? num(ev.demandAdd, 0) : 0;
     const dem = B.demand || {};
-    const raw = (num(dem.walkinBase, 12) + state.day * num(dem.walkinPerDay, 1.35) + (stars - 3) * num(dem.starTrafficWeight, 4) + campaignTraffic(state) + eventAdd) *
+    const raw = (num(dem.walkinBase, 19) + state.day * num(dem.walkinPerDay, 2.1) + (stars - 3) * num(dem.starTrafficWeight, 4) + campaignTraffic(state) + eventAdd) *
       num(weather(state).demandMult, 1) * (isWeekend(state) ? num(dem.weekendMult, 1.15) : 1) * lateMult(state) *
       menuBreadthMult(state) * noveltyTrafficMult(state) * envEffects(state).demandMult *
+      // 口味细项：做错配方/品质差会把 taste 拉低，回头客变少，客流跟着掉。
+      repPartMult(state, 'taste', REPUTATION_CFG.tasteTrafficWeight, .5, 1.5) *
       num(locationOf(state) && locationOf(state).demandMult, 1);
     return Math.max(4, round(raw));
   }
@@ -1179,8 +1305,9 @@
     if (patch.price != null) {
       const p = num(patch.price, entry.price);
       const d = drinkDef(drinkId);
+      const cap = Math.max(1, num(PRICING.maxPriceMult, 1.35));
       if (p < 1) return { ok: false, reason: '价格必须大于 0' };
-      if (d && p > d.price * 1.5) return { ok: false, reason: '价格不能超过建议价的 1.5 倍' };
+      if (d && p > d.price * cap + 1e-9) return { ok: false, reason: '价格不能超过建议价的 ' + cap + ' 倍' };
       entry.price = round(p * 10) / 10;
     }
     if (patch.deliveryPrice != null) {
@@ -1284,10 +1411,14 @@
     // missing prep can still be started while they wait, and they only leave
     // when their patience (or delivery deadline) runs out.
     const type = spec.type === 'delivery' ? 'delivery' : 'walkin';
-    // 每位顾客的耐心在区间内随机，座位/动线再整体拉长。
+    // 每位顾客的耐心在区间内随机，座位/动线再整体拉长；
+    // 「速度」细项也会拉长/缩短耐心：出杯慢的店，客人更坐不住。
     const [pLo, pHi] = spec.vip ? VIP_PATIENCE : WALKIN_PATIENCE;
     const basePatience = pLo + rand(state) * (pHi - pLo);
-    const patience = type === 'walkin' ? Math.round(basePatience * envEffects(state).patienceMult) : 0;
+    const patience = type === 'walkin'
+      ? Math.round(basePatience * envEffects(state).patienceMult *
+        repPartMult(state, 'speed', REPUTATION_CFG.speedPatienceWeight, .5, 1.5))
+      : 0;
     const order = {
       id: 'o' + (state.nextOrderId++),
       type,
@@ -1326,6 +1457,13 @@
     if (type === 'delivery') state.stats.deliveryOrders++;
     else state.stats.walkinOrders++;
     if (spec.groupbuy) state.stats.campaignOrders++;
+    emit({
+      type: 'order_arrive', t: now(state),
+      orderId: order.id, drinkId: order.drinkId, orderType: order.type,
+      platform: order.platform, groupbuy: order.groupbuy,
+      vip: isVip(order), customerName: customerNameOf(order),
+      patience: order.patience, deadline: order.deadline, price: order.price
+    });
     return order;
   }
   // A customer leaves without the drink they ordered. loseOrder() already
@@ -1497,6 +1635,8 @@
       if (rating >= 4.5) tips = order.customer.vip ? 6 : 3;
       else if (rating >= 3.5) tips = order.customer.vip ? 4 : 2;
       else if (rating >= 2.5) tips = 1;
+      // 「服务」细项直接体现在小费上：服务好的店小费更多，服务差的店小费打折。
+      if (tips > 0) tips = round2(tips * repPartMult(state, 'service', REPUTATION_CFG.serviceTipWeight, 0, 2));
     }
     const handmadeTip = madeByPlayer && !coreWrong && !extraWrong && order.type === 'walkin' ? HANDMADE_TIP : 0;
     tips += handmadeTip;
@@ -1523,16 +1663,23 @@
   function reviewOrder(state, order) {
     const cup = order.cup;
     const r = scoreCup(state, order, cup);
+    const repBefore = num(state.rep, 60);
     order.review = r;
     order.status = 'done';
     order.reviewAt = now(state);
     // 店长在岗时，差评对口碑的拉动按比例减弱；店面灯光让好评更容易积累；
     // 探店博主等事件让当天好评的口碑收益更高。
     const repMult = r.rating >= 3.5 ? eventModifier(state, 'repMult', 1) : 1;
-    const weight = r.rating < 3.5
-      ? .08 * (1 - managerEffects(state).repShield)
-      : .08 * (1 + envEffects(state).repGain) * repMult;
-    state.rep = clamp(state.rep * (1 - weight) + (r.rating / 5) * 100 * weight, 0, 100);
+    // 口碑惯性：按「本单评分折算成 0–100 后与当前口碑的落差」计分，
+    // 而不是直接向 rating/5*100 收敛 —— 落差小就几乎不动，落差大才明显。
+    const repTarget = clamp(r.rating / 5 * 100, 0, 100);
+    const repGap = repTarget - state.rep;
+    const repDirection = repGap < 0
+      ? num(REVIEW_CFG.repDownMult, 1.6) * (1 - managerEffects(state).repShield)
+      : (1 + envEffects(state).repGain) * repMult;
+    const weight = num(REVIEW_CFG.repNew, .035) *
+      (1 + num(REVIEW_CFG.repGapBoost, .6) * Math.abs(repGap) / 100) * repDirection;
+    state.rep = clamp(state.rep + repGap * weight, 0, 100);
     const d = order.drinkId ? drinkDef(order.drinkId) : null;
     const suggested = d ? num(d.price, order.price) : num(order.price, 0);
     const priceRatio = num(order.price, suggested) / Math.max(1, suggested);
@@ -1540,7 +1687,8 @@
       taste: clamp(100 - asArray(r.reasons).length * 18 + (num(order.quality, 100) - 60) * .12, 0, 100),
       speed: clamp(100 * (1 - waitedRatio(state, order)), 0, 100),
       service: clamp(100 - asArray(order.errors).length * 12 - (r.sequenceOk ? 0 : 6), 0, 100),
-      value: clamp(60 + (r.rating - 3) * 15 + (1 - priceRatio) * 40, 0, 100)
+      // 性价比只看「这一杯卖得比建议价贵多少」和备料品质；好不好喝归 taste，等得久不久归 speed。
+      value: clamp(60 + (1 - priceRatio) * 55 + (num(order.quality, 100) - 80) * .25, 0, 100)
     };
     r.parts = parts;
     updateRepParts(state, parts);
@@ -1571,6 +1719,23 @@
       state.stats.byDrinkRevenue[order.drinkId] = num(state.stats.byDrinkRevenue[order.drinkId], 0) + num(order.price, 0);
     }
     if (state.stats.history.length < 80) state.stats.history.push({ day: state.day, orderId: order.id, drinkId: order.drinkId, rating: r.rating, price: order.price, type: order.type });
+    // 出杯完成：把 core 算出的归因（等待 15 分 / 品质 10 分 / 四细项 / 手作小费）一起带出去，
+    // UI 不必再自己去翻 order.review。
+    emit({
+      type: 'order_done', t: now(state),
+      orderId: order.id, drinkId: order.drinkId, orderType: order.type, platform: order.platform,
+      madeBy: order.madeBy || 'staff',
+      rating: r.rating, score: r.score, tip: r.tips,
+      price: num(order.price, 0),
+      deliveryFee: order.type === 'delivery' ? num(order.deliveryFee, 0) : 0,
+      revenue: round2(num(order.price, 0) + (order.type === 'delivery' ? num(order.deliveryFee, 0) : 0)),
+      waitScore: r.waitScore, qualityScore: r.qualityScore,
+      errors: asArray(order.errors).slice(),
+      parts: { taste: parts.taste, speed: parts.speed, service: parts.service, value: parts.value },
+      handmade: num(r.handmade, 0), handmadeTip: num(r.handmadeTip, 0),
+      text: r.text, repDelta: round2(num(state.rep, 60) - repBefore),
+      customerName: customerNameOf(order), vip: isVip(order)
+    });
     return r;
   }
   function loseOrder(state, order, reason) {
@@ -1587,16 +1752,23 @@
       recordStockout(state, order.drinkId, order.type);
     }
     const shield = managerEffects(state).repShield;
-    if (order.type === 'delivery' && order.platform && state.platforms[order.platform]) {
-      const p = state.platforms[order.platform];
-      p.rating = clamp(num(p.rating, 5) - (cancelled ? .1 : .2) * (1 - shield), 1, 5);
+    // 先记下扣之前的值：事件里带的是「实际扣了多少」，不是配置里的名义值
+    // （店长护盾、0/100 夹值都会让两者不同）。
+    const platform = order.type === 'delivery' && order.platform && state.platforms[order.platform]
+      ? state.platforms[order.platform] : null;
+    const repBefore = num(state.rep, 60);
+    const platformBefore = platform ? num(platform.rating, 5) : 0;
+    const cur = state.repParts || (state.repParts = { taste: 60, speed: 60, service: 60, value: 60 });
+    const speedBefore = num(cur.speed, 60);
+    const serviceBefore = num(cur.service, 60);
+    if (platform) {
+      platform.rating = clamp(num(platform.rating, 5) - (cancelled ? .1 : .2) * (1 - shield), 1, 5);
       if (!cancelled) state.stats.lateDeliveries++;
     }
     // 退单是玩家主动止损，惩罚比自然流失轻，但不能低于打烊损失。
     const repLoss = reason === 'closed' ? 1 : cancelled ? 1.5 : 3;
     state.rep = clamp(state.rep - repLoss * (1 - shield), 0, 100);
     // 流失主要拉低「速度」和「服务」两项细评。
-    const cur = state.repParts || (state.repParts = { taste: 60, speed: 60, service: 60, value: 60 });
     cur.speed = clamp(num(cur.speed, 60) - (cancelled ? 2 : 6), 0, 100);
     cur.service = clamp(num(cur.service, 60) - (cancelled ? 2 : 4), 0, 100);
     const text = reason === 'closed' ? '打烊了还没拿到。'
@@ -1605,6 +1777,17 @@
       : order.lostReason === 'stockout' ? '点了杯没有的，等到最后也没喝上。'
       : '等太久，走了。';
     state.stats.reviews.unshift({ day: state.day, drinkId: order.drinkId, rating: 1, text, at: now(state) });
+    emit({
+      type: 'order_lost', t: now(state),
+      orderId: order.id, drinkId: order.drinkId, orderType: order.type, platform: order.platform || null,
+      reason: reason || 'patience', lostReason: order.lostReason,
+      repDelta: round2(num(state.rep, 60) - repBefore),
+      platformDelta: platform ? round2(num(platform.rating, 5) - platformBefore) : 0,
+      speedDelta: round2(num(cur.speed, 60) - speedBefore),
+      serviceDelta: round2(num(cur.service, 60) - serviceBefore),
+      customerName: customerNameOf(order), vip: isVip(order), price: num(order.price, 0)
+    });
+    if (platform) emitPlatformRating(state, order.platform, platformBefore, platform.rating, cancelled ? 'cancelled' : 'lost');
   }
   // 营业中给排队单加急：员工选单时先做加急单；同时最多 MAX_PRIORITY 单。
   function setOrderPriority(state, orderId, on) {
@@ -1685,6 +1868,25 @@
     return null;
   }
 
+  // 岗位日薪：1 级新手价 baseWage + 主岗每级 wageStep + 第二岗每级 secondSkillWage。
+  // 正式候选人和兼职共用这套梯度（UI 也调它，别在 UI 里另抄一份）。
+  function staffWageFor(roleId, primarySkill, secondSkill) {
+    const role = roleDef(roleId);
+    if (!role) return 0;
+    const p = clamp(Math.round(num(primarySkill, 1)), 1, 5);
+    const q = clamp(Math.round(num(secondSkill, 1)), 1, 5);
+    return Math.max(40, Math.round(
+      num(role.baseWage, 60) + (p - 1) * Math.max(1, num(role.wageStep, 35)) + (q - 1) * SECOND_SKILL_WAGE
+    ));
+  }
+  function tempWageFor(roleId, skill) {
+    const role = roleDef(roleId);
+    if (!role) return 0;
+    const lv = clamp(Math.round(num(skill, 3)), 1, 5);
+    return Math.max(45, Math.round(
+      (num(role.baseWage, 60) + (lv - 1) * Math.max(1, num(role.wageStep, 35))) * TEMP_WAGE_MULT
+    ));
+  }
   function generateCandidates(state) {
     const roles = STAFF_ROLES.length ? STAFF_ROLES : [{ id: 'maker', name: '制茶师', wage:[120,220] }];
     const names = ['小满','阿禾','阿哲','小野','团子','露露','阿森','小一','七喜','可可','阿桃','米粒'];
@@ -1704,9 +1906,11 @@
       for (const id of STAFF_STATIONS) {
         if (id !== role.id && id !== second) skills[id] = randInt(state, 1, 2);
       }
-      // 工资与能力挂钩：主岗每高 1 级约 +22 元，第二岗每高 1 级约 +10 元，再带一点随机溢价。
-      const base = num(role.baseWage, 150);
-      const wage = Math.max(90, Math.round(base + (primarySkill - 3) * 22 + (secondSkill - 3) * 10 + randInt(state, -15, 20)));
+      // 工资从「1 级新手价」起算，随熟练度逐级加：主岗每级 wageStep，第二岗每级 secondSkillWage。
+      // 这样 3 级的人开局雇得起，5 级老师傅的日薪差不多翻倍，请不请得起是个真决策。
+      const wage = Math.max(40, Math.round(
+        staffWageFor(role.id, primarySkill, secondSkill) + randInt(state, -WAGE_JITTER, WAGE_JITTER)
+      ));
       return {
         id: 'cand' + state.day + '_' + round + '_' + i,
         name,
@@ -1797,7 +2001,8 @@
       id: 'temp' + (++tempSeq), name, role: role.id, roleName: role.name,
       skills, speed: skills.maker, accuracy: skills.maker,
       xp: { prep: 0, maker: 0, packer: 0, rider: 0, manager: 0 },
-      wage: Math.max(50, Math.round(num(role.baseWage, 150) * TEMP_WAGE_MULT)),
+      // 兼职也按自己的熟练度计价（同样从 1 级新手价起算），再打 tempWageMult 折扣。
+      wage: tempWageFor(role.id, skills[role.id]),
       stamina: 100, station: stations.length ? station : 'none', stations,
       status: 'idle', temporary: true, hiredDay: state.day, expiresDay: state.day,
       glyph: role.glyph, color: role.color
@@ -2095,6 +2300,14 @@
     order.quality = consume.quality;
     order.staffId = null;
     staff.status = 'idle';
+    if (made.errors.length) {
+      emit({
+        type: 'staff_error', t: now(state),
+        staffId: staff.id, staffName: staff.name || '',
+        orderId: order.id, drinkId: order.drinkId,
+        errors: made.errors.slice()
+      });
+    }
     addStaffXp(state, staff, 'maker', num(STAFF_XP.maker, 12));
     // 体力消耗与这一杯的工序量挂钩：复杂饮品更累。
     drainStamina(state, staff, 1.1 + cupWorkload(order.targetCup) * .12);
@@ -2208,6 +2421,7 @@
     const cfg = B.delivery || {};
     const platformFee = p ? order.price * (order.platform === 'blue' ? num(cfg.blueFee, .15) : num(cfg.yellowFee, .18)) : 0;
     const riderFee = order.riderId === 'platform' ? num(cfg.platformRiderFee, 3) : 0;
+    const ratingBefore = p ? num(p.rating, 5) : 0;
     order.status = 'done';
     order.reviewAt = now(state);
     // reviewOrder() adds the drink price and tip. Here we only settle the
@@ -2220,8 +2434,13 @@
       let r = num(p.rating, 5);
       if (order.late) r -= .22;
       if (order.errors.length) r -= .15;
-      // 店长在岗时，平台评分每次成功配送向 5 分恢复得更多一点。
-      const recover = clamp(.1 + managerEffects(state).platformRecover, .1, .25);
+      // 店长在岗时，平台评分每次成功配送向 5 分恢复得更多一点；
+      // 「服务」细项同样影响恢复速度：服务好的店平台评分回升更快。
+      const recover = clamp(
+        .1 + managerEffects(state).platformRecover +
+        num(REPUTATION_CFG.servicePlatformRecover, .1) * repPartOffset(state, 'service'),
+        .05, .35
+      );
       p.rating = clamp(r * (1 - recover) + 5 * recover, 1, 5);
     }
     const rider = state.staff.roster.find(s => s.id === order.riderId);
@@ -2229,6 +2448,20 @@
       rider.status = 'idle';
       drainStamina(state, rider, 1);
       addStaffXp(state, rider, 'rider', num(STAFF_XP.rider, 10));
+    }
+    emit({
+      type: 'delivery_done', t: now(state),
+      orderId: order.id, drinkId: order.drinkId, platform: order.platform || null,
+      late: !!order.late,
+      ratingDelta: p ? round2(num(p.rating, 5) - ratingBefore) : 0,
+      riderId: order.riderId, riderName: order.riderName || '',
+      errors: asArray(order.errors).slice()
+    });
+    if (p) {
+      emitPlatformRating(
+        state, order.platform, ratingBefore, p.rating,
+        order.late ? 'late' : (asArray(order.errors).length ? 'error' : 'recover')
+      );
     }
     reviewOrder(state, order);
   }
@@ -2423,6 +2656,8 @@
       stockoutLost: num(state.stats.stockoutLost, 0),
       stockoutRevenue: num(state.stats.stockoutRevenue, 0),
       stockoutByDrink: state.stats.stockoutByDrink || {},
+      expiredBatches: num(state.stats.expiredBatches, 0),
+      expiredServings: num(state.stats.expiredServings, 0),
       bankRepaid: bankSettle.repaid,
       bankOverdue: bankSettle.overdue,
       bankDebt: bankOutstanding(state),
@@ -2436,6 +2671,20 @@
     state.totals.profit += totalProfit;
     state.totals.losses += state.stats.lost;
     state.totals.days++;
+    // 每日汇总历史：无尽模式下用来看趋势（评级也用累计值，不依赖单日）。
+    state.dayHistory = pushDayHistory(state, {
+      day: state.day,
+      revenue: round2(revenue + tips),
+      profit: round2(totalProfit),
+      served: state.stats.served,
+      lost: state.stats.lost,
+      rep: round2(state.rep),
+      cash: round2(state.cash),
+      debt: round2(num(state.debt, 0) + num(bankOutstanding(state), 0)),
+      grade: grade(state),
+      weatherId: state.weatherId || null,
+      eventId: state.eventId || null
+    });
     state.phase = 'settle';
     state.lastSummary = summary;
     state.stats.summary = summary;
@@ -2443,11 +2692,7 @@
   }
   function nextDay(state) {
     if (state.phase !== 'settle' && state.phase !== 'ending') return { ok: false, reason: '请先完成日结' };
-    if (state.day >= 15 && state.phase === 'settle') {
-      state.phase = 'ending';
-      state.flags.endingSeen = true;
-      return { ok: true, ending: true, grade: grade(state) };
-    }
+    // 不再有「第 15 天强制结业」：结业只能由玩家在准备阶段主动调用 retire()。
     state.day++;
     state.phase = 'prep';
     state.clock = { minute: PREP_START, paused: false };
@@ -2462,6 +2707,7 @@
       wasteCups: 0, prepCost: 0, serveCost: 0, campaignCost: 0, bankInterest: 0, wages: 0, platformFees: 0,
       orders: 0, walkinOrders: 0, deliveryOrders: 0, campaignOrders: 0,
       stockoutLost: 0, stockoutRevenue: 0, stockoutByDrink: {},
+      expiredBatches: 0, expiredServings: 0,
       history: state.stats.history || []
     };
     state.campaigns.forEach(c => c.daysLeft--);
@@ -2477,6 +2723,14 @@
     state.staff.paidRefreshes = 0;
     state.staff.candidates = [];
     state.rep = clamp(state.rep, 0, 100);
+    // 每日自然衰减：没人维护的口碑会慢慢掉；四个细项同步衰减，避免它们被锁死在 100。
+    const repDecay = Math.max(0, num(REVIEW_CFG.repDecayPerDay, .4));
+    state.rep = clamp(state.rep - repDecay, 0, 100);
+    if (state.repParts && typeof state.repParts === 'object') {
+      for (const k of ['taste', 'speed', 'service', 'value']) {
+        state.repParts[k] = clamp(num(state.repParts[k], 60) - repDecay, 0, 100);
+      }
+    }
     const w = pickWeather(state);
     state.weatherId = w.id;
     const pool = state.day <= 3 ? EVENTS.filter(e => num(e.demandAdd, 0) >= 0) : EVENTS;
@@ -2484,19 +2738,85 @@
     refreshCandidates(state);
     return { ok: true };
   }
-  function grade(state) {
+  // 评级「规模项」的日目标倍率：只看客流基数随天数增长的部分（不含口碑/天气/活动），
+  // 这样同一套经营水平在第 15 天和第 60 天应该拿到同一个评级，而不是被时间推着升级。
+  function gradeDayScale(state, cfg) {
+    const dem = B.demand || {};
+    const base0 = Math.max(1, num(dem.walkinBase, 19) + num(dem.walkinPerDay, 2.1) * num(cfg && cfg.dayScaleFrom, 15));
+    const baseNow = Math.max(1, num(dem.walkinBase, 19) + num(dem.walkinPerDay, 2.1) * Math.max(1, num(state && state.day, 1)));
+    // 指数 < 1：目标随客流增长，但慢于客流。
+    // 完全 1:1 会让 30 天以后谁都拿不到 S（每单毛利被工资和废料摊薄，利润涨不过客流）；
+    // 完全不缩放又会让第 30 天躺平自动升 S。0.75 是两者之间：
+    // 15 天基线 A、强玩法 S；30 天仍可拿 S；60 天只有真正把规模和效率都做起来才行。
+    return Math.max(1, Math.pow(baseNow / base0, num(cfg && cfg.dayScaleExp, .75)));
+  }
+  // 评级打分明细：全部用 totals 累计值（无尽模式下天数不固定，单日数字没有可比性）。
+  // 返回 { score, parts, grade, capped, ... }，UI 可以直接展示「哪一项拖了后腿」。
+  function gradeScore(state) {
+    const cfg = B.grade || {};
+    const totals = (state && state.totals) || {};
     const stars = starsForRep(state.rep);
-    const cash = state.cash - state.debt;
+    const revenue = Math.max(0, num(totals.revenue, 0));
+    const profit = num(totals.profit, 0);
+    const served = Math.max(0, num(totals.served, 0));
+    const losses = Math.max(0, num(totals.losses, 0));
+    const days = Math.max(1, num(totals.days, 0));
+    const debt = Math.max(0, num(state.debt, 0)) + Math.max(0, num(bankOutstanding(state), 0));
+    const netWorth = num(state.cash, 0) - debt;
+    const margin = revenue > 0 ? profit / revenue : 0;
+    const lossRate = served + losses > 0 ? losses / (served + losses) : 0;
+    const dailyProfit = profit / days;
     // 只把已开通的平台计入评级；没开平台不应因为默认 5 分而白拿加分。
     const enabledPlatforms = [state.platforms.blue, state.platforms.yellow].filter(p => p && p.enabled);
     const platform = enabledPlatforms.length
       ? enabledPlatforms.reduce((sum, p) => sum + num(p.rating, 5), 0) / enabledPlatforms.length
       : 3;
-    const score = stars * 16 + clamp(state.rep / 100, 0, 1) * 8 + clamp(cash / 12000, -0.5, 1) * 18 + clamp((platform - 3) * 4, -6, 8) - (state.totals.losses > 20 ? 4 : 0);
-    if (score >= 82) return 'S';
-    if (score >= 65) return 'A';
-    if (score >= 48) return 'B';
-    return 'C';
+    // 规模项的日目标按「当天客流规模 ÷ 基准日客流规模」等比放大。
+    // 否则取消 15 天上限后，营收随天数线性增长，评级会自己通胀（第 30 天躺平也能 S）。
+    const profitTarget = Math.max(1, num(cfg.dailyProfitTarget, 1300) * gradeDayScale(state, cfg));
+    const parts = {
+      stars: round2(stars * num(cfg.starWeight, 3)),
+      rep: round2(clamp(num(state.rep, 60) / 100, 0, 1) * num(cfg.repWeight, 3)),
+      margin: round2(clamp(margin / Math.max(.01, num(cfg.marginTarget, .6)), -1, 1) * num(cfg.marginWeight, 8)),
+      loss: round2(clamp(1 - lossRate / Math.max(.01, num(cfg.lossTarget, .15)), -1, 1) * num(cfg.lossWeight, 10)),
+      scale: round2(clamp(dailyProfit / profitTarget, -1, 1) * num(cfg.dailyProfitWeight, 53)),
+      platform: round2(enabledPlatforms.length ? clamp((platform - 3) * num(cfg.platformWeight, 3), -2 * num(cfg.platformWeight, 3), 2 * num(cfg.platformWeight, 3)) : 0),
+      netWorth: round2(clamp(netWorth / Math.max(1, num(cfg.netWorthTarget, 3000)), -1, 1) * num(cfg.netWorthWeight, 5)),
+      debt: debt > 0 ? -round2(num(cfg.debtPenalty, 15)) : 0
+    };
+    const score = round2(Object.keys(parts).reduce((s, k) => s + parts[k], 0));
+    // 硬性上限：累计净利 ≤ 0（亏钱）或背着未还债务时，最高只能拿 A。
+    const capped = profit <= 0 || debt > 0;
+    let letter = score >= num(cfg.sMin, 84) ? 'S'
+      : score >= num(cfg.aMin, 75) ? 'A'
+      : score >= num(cfg.bMin, 52) ? 'B' : 'C';
+    if (capped && letter === 'S') letter = 'A';
+    return {
+      score, parts, grade: letter, capped, stars,
+      margin: round2(margin), lossRate: round2(lossRate), dailyProfit: round2(dailyProfit),
+      debt: round2(debt), days: num(totals.days, 0)
+    };
+  }
+  function grade(state) {
+    return gradeScore(state).grade;
+  }
+  // 每日汇总历史：只保留最近 MAX_DAY_HISTORY 天，避免无尽模式下存档无限膨胀。
+  const MAX_DAY_HISTORY = 120;
+  function pushDayHistory(state, entry) {
+    const list = Array.isArray(state.dayHistory) ? state.dayHistory.slice() : [];
+    list.push(entry);
+    return list.slice(-MAX_DAY_HISTORY);
+  }
+  // 玩家主动结业：只能在准备阶段触发（营业中/日结中不能反悔）。
+  // 结业后 phase='ending'，仍可用 nextDay() 继续无尽经营。
+  function retire(state) {
+    if (!state) return { ok: false, reason: '没有存档' };
+    if (state.phase !== 'prep') return { ok: false, reason: '只能在准备阶段结业' };
+    state.phase = 'ending';
+    state.flags = state.flags || {};
+    state.flags.endingSeen = true;
+    const g = gradeScore(state);
+    return { ok: true, grade: g.grade, day: state.day, score: g.score, parts: g.parts };
   }
 
   // ---------------------------------------------------------------
@@ -2505,41 +2825,57 @@
   function tick(state, dt) {
     const events = [];
     if (!state || state.clock?.paused) return { events };
-    if (state.phase === 'prep') {
+    // 事件只在 tick 期间收集：sink 为 null 时 emit() 是空操作，tick 之外的调用
+    // （玩家手动出杯 / 主动退单 / 测试直接调 API）不会往这里塞东西。
+    const prevSink = eventSink;
+    eventSink = events;
+    try {
+      if (state.phase === 'prep') {
+        const readyBefore = readyTaskIds(state);
+        state.clock.minute += num(dt, 0) * GMPS;
+        emitPrepReady(state, readyBefore);
+        expireBatches(state);
+        tickPrepStaff(state);
+        if (state.clock.minute >= CLOSE_MIN) {
+          const c = closeDay(state);
+          events.push({ type: 'phase', phase: 'closing' });
+          if (!c.ok) events.push({ type: 'toast', message: c.reason });
+        }
+        return { events };
+      }
+      if (state.phase !== 'service') return { events };
+      const readyBefore = readyTaskIds(state);
       state.clock.minute += num(dt, 0) * GMPS;
+      emitPrepReady(state, readyBefore);
+      state.service.elapsed += dt;
+      expireBatches(state);
       tickPrepStaff(state);
-      if (state.clock.minute >= CLOSE_MIN) {
+      spawnPlanOrders(state);
+      tickOrders(state, dt);
+      tickStaff(state, dt);
+      // staff drain/rest：上班就会累，忙碌的店员体力持续下降，闲着才恢复。
+      for (const s of state.staff.roster) {
+        if (s.status === 'working') drainStamina(state, s, dt * .055);
+        if (s.status === 'idle') recoverStamina(state, s, dt * .6);
+      }
+      // delivery staff can only be freed by tickOrders; no extra.
+      for (const o of state.orders) {
+        if (o.status === 'queued' && o.type === 'delivery' && o.deadline && now(state) > o.deadline + 20) loseOrder(state, o, 'late');
+      }
+      // 缺料等待是持续状态，只在「刚变成缺料」时发一次事件。
+      scanStockouts(state);
+      // 20:00 起不再接单，进入「收尾」：把已经在做/排队的单做完再打烊。
+      // 只有队列清空，或收尾超过 closeGraceMin，才真正进入打烊结算。
+      const live = state.orders.filter(o => !['done', 'lost'].includes(o.status)).length;
+      if (state.clock.minute >= CLOSE_MIN && (live === 0 || state.clock.minute >= CLOSE_MIN + CLOSE_GRACE_MIN)) {
         const c = closeDay(state);
         events.push({ type: 'phase', phase: 'closing' });
         if (!c.ok) events.push({ type: 'toast', message: c.reason });
       }
       return { events };
+    } finally {
+      eventSink = prevSink;
     }
-    if (state.phase !== 'service') return { events };
-    state.clock.minute += num(dt, 0) * GMPS;
-    state.service.elapsed += dt;
-    tickPrepStaff(state);
-    spawnPlanOrders(state);
-    tickOrders(state, dt);
-    tickStaff(state, dt);
-    // staff drain/rest：上班就会累，忙碌的店员体力持续下降，闲着才恢复。
-    for (const s of state.staff.roster) {
-      if (s.status === 'working') drainStamina(state, s, dt * .055);
-      if (s.status === 'idle') recoverStamina(state, s, dt * .6);
-    }
-    // delivery staff can only be freed by tickOrders; no extra.
-    for (const o of state.orders) {
-      if (o.status === 'queued' && o.type === 'delivery' && o.deadline && now(state) > o.deadline + 20) loseOrder(state, o, 'late');
-    }
-    // 20:00 起不再接单，进入「收尾」：把已经在做/排队的单做完再打烊。
-    // 只有队列清空，或收尾超过 closeGraceMin，才真正进入打烊结算。
-    const live = state.orders.filter(o => !['done', 'lost'].includes(o.status)).length;
-    if (state.clock.minute >= CLOSE_MIN && (live === 0 || state.clock.minute >= CLOSE_MIN + CLOSE_GRACE_MIN)) {
-      const c = closeDay(state);
-      events.push({ type: 'phase', phase: 'closing' });
-      if (!c.ok) events.push({ type: 'toast', message: c.reason });
-    }
-    return { events };
   }
 
   // ---------------------------------------------------------------
@@ -2583,7 +2919,7 @@
       if (!raw || typeof raw !== 'object') return null;
       if (num(raw.v, 0) !== 2) return null;
       const s = raw;
-      s.day = clamp(num(s.day, 1), 1, 999);
+      s.day = clamp(Math.round(num(s.day, 1)), 1, MAX_DAY);
       s.shopName = typeof s.shopName === 'string' && s.shopName.trim() ? s.shopName.trim().slice(0, 12) : ((D.INITIAL && D.INITIAL.shopName) || '半糖日常');
       s.locationId = LOC[s.locationId] ? s.locationId : ((LOCATIONS[0] && LOCATIONS[0].id) || 'alley');
       s.chain = s.chain && typeof s.chain === 'object' ? s.chain : { branches: [], max: 2, nextId: 1 };
@@ -2602,7 +2938,7 @@
         staffWage: Math.max(0, num(b.staffWage, 160)),
         menuCount: clamp(Math.round(num(b.menuCount, 6)), 1, 30),
         avgPrice: Math.max(1, num(b.avgPrice, 20)),
-        openedDay: clamp(Math.round(num(b.openedDay, s.day)), 1, 999),
+        openedDay: clamp(Math.round(num(b.openedDay, s.day)), 1, MAX_DAY),
         lastProfit: num(b.lastProfit, 0)
       })) : [];
       s.chain.nextId = Math.max(1, Math.round(num(s.chain.nextId, 1)));
@@ -2621,7 +2957,7 @@
       s.research.newDrinkDay = s.research.newDrinkDay && typeof s.research.newDrinkDay === 'object' ? s.research.newDrinkDay : {};
       for (const id of Object.keys(s.research.newDrinkDay)) {
         if (!drinkDef(id) || !s.research.drinks.includes(id)) delete s.research.newDrinkDay[id];
-        else s.research.newDrinkDay[id] = clamp(num(s.research.newDrinkDay[id], s.day), 1, 999);
+        else s.research.newDrinkDay[id] = clamp(num(s.research.newDrinkDay[id], s.day), 1, MAX_DAY);
       }
       s.research.equipment = s.research.equipment || {};
       for (const line of ['brew','pearl','foam','sealer','fridge','station','bag']) s.research.equipment[line] = clamp(num(s.research.equipment[line], 0), 0, 3);
@@ -2662,8 +2998,8 @@
           station: stations.length ? stations[stations.length - 1] : 'none',
           status: ['idle', 'working', 'break'].includes(x.status) ? x.status : 'idle',
           temporary: !!x.temporary,
-          hiredDay: clamp(num(x.hiredDay, s.day), 1, 999),
-          expiresDay: clamp(num(x.expiresDay, x.hiredDay || s.day), 1, 999)
+          hiredDay: clamp(num(x.hiredDay, s.day), 1, MAX_DAY),
+          expiresDay: clamp(num(x.expiresDay, x.hiredDay || s.day), 1, MAX_DAY)
         };
       }).filter(x => !x.temporary || x.hiredDay === s.day);
       s.platforms = s.platforms || {};
@@ -2678,7 +3014,7 @@
         id: String(x.id), offerId: String(x.offerId || ''), name: String(x.name || '银行贷款'),
         amount: Math.max(0, num(x.amount, 0)), total: Math.max(0, num(x.total, 0)),
         rate: Math.max(0, num(x.rate, 0)), termDays: Math.max(1, num(x.termDays, 7)),
-        startDay: clamp(num(x.startDay, s.day), 1, 999), dueDay: clamp(num(x.dueDay, s.day + 7), 1, 9999),
+        startDay: clamp(num(x.startDay, s.day), 1, MAX_DAY), dueDay: clamp(num(x.dueDay, s.day + 7), 1, MAX_DAY),
         overdue: !!x.overdue
       })) : [];
       s.bank.nextId = Math.max(1, num(s.bank.nextId, 1));
@@ -2686,6 +3022,22 @@
       s.eventId = EVENTS.find(e => e.id === s.eventId) ? s.eventId : null;
       s.flags = Object.assign({ tutorialDone:false, endingSeen:false, staffHiring:false, staffCap1:false, staffCap2:false, platformBlue:false, platformYellow:false }, s.flags || {});
       s.totals = Object.assign({ served:0, revenue:0, profit:0, losses:0, days:0 }, s.totals || {});
+      // 每日汇总历史：旧档没有这个字段时给空数组。
+      s.dayHistory = Array.isArray(s.dayHistory)
+        ? s.dayHistory.filter(e => e && typeof e === 'object').slice(-MAX_DAY_HISTORY).map(e => ({
+          day: clamp(Math.round(num(e.day, s.day)), 1, MAX_DAY),
+          revenue: round2(num(e.revenue, 0)),
+          profit: round2(num(e.profit, 0)),
+          served: Math.max(0, Math.round(num(e.served, 0))),
+          lost: Math.max(0, Math.round(num(e.lost, 0))),
+          rep: clamp(num(e.rep, 60), 0, 100),
+          cash: round2(num(e.cash, 0)),
+          debt: Math.max(0, round2(num(e.debt, 0))),
+          grade: ['S', 'A', 'B', 'C'].includes(e.grade) ? e.grade : 'C',
+          weatherId: WEATHERS.find(w => w.id === e.weatherId) ? e.weatherId : null,
+          eventId: EVENTS.find(ev => ev.id === e.eventId) ? e.eventId : null
+        }))
+        : [];
       s.settings = Object.assign({ sound:true, motion:true, speed:1 }, s.settings || {});
       s.settings.speed = [1, 2, 4].includes(Number(s.settings.speed)) ? Number(s.settings.speed) : 1;
       s.rngCursor = Math.max(0, num(s.rngCursor, 0));
@@ -2704,12 +3056,14 @@
         reviews:[], totalWait:0, byDrink:{}, byDrinkRevenue:{}, deliveries:0, lateDeliveries:0,
         wasteCups:0, prepCost:0, serveCost:0, campaignCost:0, bankInterest:0, wages:0, platformFees:0,
         orders:0, walkinOrders:0, deliveryOrders:0, campaignOrders:0,
-        stockoutLost:0, stockoutRevenue:0, stockoutByDrink:{}, history:[]
+        stockoutLost:0, stockoutRevenue:0, stockoutByDrink:{}, expiredBatches:0, expiredServings:0, history:[]
       };
       s.stats = Object.assign(sd, s.stats || {});
       if (!s.stats.stockoutByDrink || typeof s.stats.stockoutByDrink !== 'object') s.stats.stockoutByDrink = {};
       if (!s.stats.byDrinkRevenue || typeof s.stats.byDrinkRevenue !== 'object') s.stats.byDrinkRevenue = {};
       s.stats.stockoutLost = Math.max(0, num(s.stats.stockoutLost, 0));
+      s.stats.expiredBatches = Math.max(0, Math.round(num(s.stats.expiredBatches, 0)));
+      s.stats.expiredServings = Math.max(0, Math.round(num(s.stats.expiredServings, 0)));
       s.stats.stockoutRevenue = Math.max(0, num(s.stats.stockoutRevenue, 0));
       s.stats.cancelled = Math.max(0, Math.round(num(s.stats.cancelled, 0)));
       s.stats.bankInterest = Math.max(0, num(s.stats.bankInterest, 0));
@@ -2739,8 +3093,8 @@
   }
 
   return {
-    newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade,
-    refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, hireTempStaff, fireStaff, assignStaff, toggleStaffStation, payWages,
+    newGame, tick, forecast, openShop, closeDay, settleDay, nextDay, grade, gradeScore, retire,
+    refreshCandidates, refreshCandidatesPaid, candidateRefreshCost, hireStaff, hireTempStaff, fireStaff, assignStaff, toggleStaffStation, payWages, staffWageFor, tempWageFor,
     setShopName, bankLoanOptions, takeBankLoan, repayBankLoan, bankOutstanding, setPlatformRiderMode,
     staffSkillProgress, addStaffXp,
     startPrepTask, collectPrepTask, availableServings, consumeCup, canConsumeCup, expireBatches, managerEffects,

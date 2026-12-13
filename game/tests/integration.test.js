@@ -1,7 +1,7 @@
-/* 半糖日常 2.0 · 集成测试（QA-01）
+/* 半糖日常 2.2 · 集成测试（QA-01）
  * 只用真实 Data + Core（Node 纯逻辑，无 DOM），覆盖：
  *  - 完整一天：备料 → 调价/团购 → 开门 → 手工出杯（正/错）→ 打烊 → 日结 → 次日
- *  - 15 天推进 → 第 15 天结局 → 无尽经营
+ *  - 一直开下去（不再有第 15 天强制结局）→ 准备阶段自愿结业 → 继续无尽经营
  *  - 员工自动制作 + 工资结算
  *  - 外卖打包 / 配送 / 平台评分
  *  - 错误出杯评价（可出杯、低评、不崩溃）
@@ -65,6 +65,27 @@ function prepStarterStock(s, batches) {
   prep(s, 'pearl', 'blackpearl', n);
   prep(s, 'fruit', 'grape', n);
   prep(s, 'fruit', 'strawberry', n);
+}
+
+/**
+ * 保质期现在在营业中也会生效（tick 里就会清过期批次），所以测试不能再假设
+ * 「备一次料够卖一整天」。缺料时补一锅，保证被测行为（出杯/扣库存）仍能观察到。
+ */
+function restock(s, station, ingredientId) {
+  if (Core.availableServings(s, ingredientId) >= 1) return false;
+  // 工位上如果有已经做好的任务先收掉，否则工位一直被占着补不了料。
+  for (const t of s.prepTasks.slice()) {
+    if (Core.prepTaskProgress(s, t) >= 1) Core.collectPrepTask(s, t.id);
+  }
+  const started = Core.startPrepTask(s, { station, ingredientId, batches: 1 });
+  if (!started.ok) return false;
+  prepTickTo(s, started.task.readyAt);
+  return Core.collectPrepTask(s, started.task.id).ok;
+}
+function restockGrapeCup(s) {
+  restock(s, 'tea', 'four');
+  restock(s, 'foam', 'cheese');
+  restock(s, 'fruit', 'grape');
 }
 
 function stockSnapshot(s) {
@@ -276,6 +297,7 @@ test('共享库存按杯扣一次、工位容量拒绝并发、重复收取被�
   let made = 0;
   for (let i = 0; i < 400 && made < 2; i++) {
     Core.tick(s, 1);
+    restockGrapeCup(s);
     const order = (s.orders || []).find(function (o) {
       return o.type === 'walkin' && o.status === 'queued' && o.drinkId === 'grape' && !o.targetCup.extraTopping;
     });
@@ -313,6 +335,7 @@ test('错误出杯：仍可出杯、评价低、不崩溃、无 NaN', function (
   let tested = 0;
   for (let i = 0; i < 300 && tested < 2; i++) {
     Core.tick(s, 1);
+    restockGrapeCup(s);
     const order = (s.orders || []).find(function (o) {
       return o.type === 'walkin' && o.status === 'queued' && o.drinkId === 'grape';
     });
@@ -555,13 +578,13 @@ test('营业中保存→读取：价格/研发/员工/日期/队列保持，继�
 });
 
 // ---------------------------------------------------------------
-// 7. 15 天推进 + 结局 + 无尽
+// 7. 15 天推进 + 自愿结业 + 无尽
 // ---------------------------------------------------------------
-test('15 天推进到结局（S/A/B/C），之后可继续无尽经营', function () {
+test('15 天不再强制结局：一直开下去，玩家可主动结业并继续无尽经营', function () {
   const s = newState(31415);
   const daily = { served: 0, lost: 0, loans: 0 };
   let guard = 0;
-  while (s.phase !== 'ending' && s.day <= 15 && guard++ < 40) {
+  while (s.day <= 15 && guard++ < 40) {
     assert.equal(s.phase, 'prep', '第 ' + s.day + ' 天应从准备阶段开始');
     prep(s, 'tea', 'four', 3);
     prep(s, 'foam', 'cheese', 3);
@@ -578,25 +601,40 @@ test('15 天推进到结局（S/A/B/C），之后可继续无尽经营', functio
     const wasDay = s.day;
     const next = Core.nextDay(s);
     assert.equal(next.ok, true);
-    if (wasDay === 15) {
-      // 第 15 天 settle 后 nextDay 直接进入 ending
-      assert.equal(next.ending, true, '第 15 天日结后应进入结局');
-      assert.equal(s.phase, 'ending');
-      assert.equal(s.flags.endingSeen, true);
-    }
+    assert.ok(!next.ending, '第 ' + wasDay + ' 天日结后不应被强制结业');
+    assert.notEqual(s.phase, 'ending', '第 ' + wasDay + ' 天不应强制进入结局');
   }
-  assert.equal(s.day, 15);
-  assert.equal(s.phase, 'ending');
+  // 第 15 天之后照常进入第 16 天的准备阶段。
+  assert.equal(s.day, 16);
+  assert.equal(s.phase, 'prep');
   assert.equal(s.totals.days, 15);
+  assert.equal(s.flags.endingSeen, false, '没主动结业就不该标记看过结局');
   assert.ok(daily.lost > 0, '无人做茶时应有流失订单');
-  const grade = Core.grade(s);
-  assert.ok(['S', 'A', 'B', 'C'].includes(grade), '评级应为 S/A/B/C，实际 ' + grade);
+  assert.equal(s.dayHistory.length, 15, '每天日结都应写入 dayHistory');
+  assertCleanState(s, 'day16-prep');
+
+  // 玩家主动结业：只能在准备阶段。
+  s.phase = 'service';
+  assert.equal(Core.retire(s).ok, false, '营业中不能结业');
+  s.phase = 'prep';
+  const retired = Core.retire(s);
+  assert.equal(retired.ok, true);
+  assert.equal(retired.day, 16);
+  assert.ok(['S', 'A', 'B', 'C'].includes(retired.grade), '评级应为 S/A/B/C，实际 ' + retired.grade);
+  assert.equal(s.phase, 'ending');
+  assert.equal(s.flags.endingSeen, true);
   assertCleanState(s, 'ending');
+
+  // 读档后 phase='ending' 仍能被 sanitize 正确读回
+  const loaded = Core.sanitize(Core.serialize(s));
+  assert.ok(loaded);
+  assert.equal(loaded.phase, 'ending');
+  assert.equal(loaded.dayHistory.length, 15);
 
   // 无尽经营：结局后继续下一天
   const endless = Core.nextDay(s);
   assert.equal(endless.ok, true);
-  assert.equal(s.day, 16);
+  assert.equal(s.day, 17);
   assert.equal(s.phase, 'prep');
 });
 
@@ -635,12 +673,13 @@ test('备料品质窗口（早/完美/尚可/晚）与批次过期', function ()
   assert.equal(Core.startPrepTask(s, { station: 'tea', ingredientId: 'mango', batches: 1 }).ok, false, '未解锁原料不能备料');
   assert.equal(Core.startPrepTask(s, { station: 'foam', ingredientId: 'four', batches: 1 }).ok, false, '工位不匹配应拒绝');
 
-  // 过期：four 保质 240 分钟
+  // 过期：four 保质 240 分钟。现在 tick 里就会自动清理（不再只在打烊时清一次）。
   const maxExpiry = Math.max.apply(null, s.batches.map(b => b.expiresAt));
   prepTickTo(s, maxExpiry + 1);
-  const removed = Core.expireBatches(s);
-  assert.ok(removed > 0, '过期批次应被清理');
-  assert.equal(Core.availableServings(s, 'four'), 0);
+  assert.equal(Core.availableServings(s, 'four'), 0, '过期批次应在 tick 中被清理');
+  assert.ok(s.stats.expiredBatches > 0, '过期批次应被计数');
+  assert.ok(s.stats.expiredServings > 0, '过期份数应被计数');
+  assert.equal(Core.expireBatches(s), 0, '已被 tick 清理过，不应重复计数');
   assertCleanState(s, 'prep-quality');
 });
 

@@ -94,6 +94,122 @@
     if (shell()) shell().toast(message);
   }
 
+  // ---------------------------------------------------------------
+  // 事件分发
+  // tick 回来的事件分三路：店景动画（Shell.onEvents）、营业页（Service.onEvents，
+  // 由另一个模块实现，没实现就跳过）以及 toast。4× 倍速下事件很密，toast 走
+  // 「同类合并 + 冷却」：冷却期内只累加计数，冷却到了再合并成一条，不刷屏。
+  // ---------------------------------------------------------------
+  const NOTICE_ORDER = ['order_lost', 'stockout', 'batch_expired', 'order_arrive'];
+  const NOTICE_RULES = {
+    order_arrive: {
+      cooldown: 1800,
+      text: n => (n.count > 1 ? '来了 ' + n.count + ' 位客人' : '来了 1 位客人')
+    },
+    order_lost: {
+      cooldown: 1200,
+      text: n => {
+        const parts = [];
+        if (n.rep) parts.push('口碑 ' + signed(n.rep));
+        if (n.speed) parts.push('速度 ' + signed(n.speed));
+        if (n.service) parts.push('服务 ' + signed(n.service));
+        if (n.platform) parts.push(platformLabel(n.platformId) + ' ' + signed(n.platform));
+        const head = n.count > 1 ? '流失 ' + n.count + ' 单' : '客人走了';
+        return parts.length ? head + '：' + parts.join(' · ') : head;
+      }
+    },
+    stockout: {
+      cooldown: 2400,
+      text: n => {
+        const names = Array.from(n.names).slice(0, 3);
+        if (!names.length) return '';
+        return '缺料：' + names.join('、') + (n.count > 1 ? '（' + n.count + ' 单在等）' : '');
+      }
+    },
+    batch_expired: {
+      cooldown: 2000,
+      text: n => {
+        const names = Array.from(n.names).slice(0, 2);
+        if (!names.length) return '';
+        return names.join('、') + ' 过期 ' + Math.round(n.servings) + ' 份';
+      }
+    }
+  };
+  const notices = new Map();
+  const noticeLast = {};
+
+  function signed(v) {
+    const n = Math.round(Number(v) * 10) / 10;
+    if (!Number.isFinite(n) || n === 0) return '0';
+    return (n < 0 ? '−' : '+') + Math.abs(n);
+  }
+  function platformLabel(id) { return id === 'yellow' ? '小黄' : '小蓝'; }
+
+  function collectNotice(type, ev) {
+    let n = notices.get(type);
+    if (!n) {
+      n = { count: 0, rep: 0, speed: 0, service: 0, platform: 0, platformId: null, servings: 0, names: new Set() };
+      notices.set(type, n);
+    }
+    n.count++;
+    if (ev) {
+      n.rep += Number(ev.repDelta) || 0;
+      n.speed += Number(ev.speedDelta) || 0;
+      n.service += Number(ev.serviceDelta) || 0;
+      if (ev.platformDelta) { n.platform += Number(ev.platformDelta) || 0; n.platformId = ev.platform || n.platformId; }
+      n.servings += Number(ev.servings) || 0;
+      const name = ev.ingredientId ? ingredientName(ev.ingredientId) : '';
+      if (name) n.names.add(name);
+      for (const item of (ev.missingNames || [])) n.names.add(item);
+    }
+  }
+
+  function ingredientName(id) {
+    const list = (window.MT && window.MT.Data && window.MT.Data.INGREDIENTS) || [];
+    const found = list.find(x => x && x.id === id);
+    return found ? found.name : '';
+  }
+
+  function flushNotices() {
+    const now = Date.now();
+    for (const type of NOTICE_ORDER) {
+      const n = notices.get(type);
+      if (!n) continue;
+      const rule = NOTICE_RULES[type];
+      if (!rule) { notices.delete(type); continue; }
+      if (now - (noticeLast[type] || 0) < rule.cooldown) continue;
+      const message = rule.text(n);
+      notices.delete(type);
+      if (!message) continue;
+      noticeLast[type] = now;
+      toast(message);
+    }
+  }
+
+  // 换店/读档时丢掉上一局攒着的提示，别把旧局的消息带到新的一天。
+  function resetNotices() {
+    notices.clear();
+    for (const key of Object.keys(noticeLast)) delete noticeLast[key];
+  }
+
+  function dispatchEvents(events) {
+    if (!events || !events.length) return;
+    const ui = (window.MT && window.MT.UI) || {};
+    if (ui.Shell && typeof ui.Shell.onEvents === 'function') {
+      try { ui.Shell.onEvents(events, state); } catch (err) { console.error('Shell.onEvents', err); }
+    }
+    // Service 模块由另一个 agent 负责：这里只保证调用点存在，没实现就不报错。
+    if (ui.Service && typeof ui.Service.onEvents === 'function') {
+      try { ui.Service.onEvents(events, state); } catch (err) { console.error('Service.onEvents', err); }
+    }
+    for (const ev of events) {
+      if (!ev) continue;
+      if (ev.type === 'phase' && ev.phase) render(true);
+      else if (ev.type === 'toast') toast(ev.message);
+      else collectNotice(ev.type, ev);
+    }
+  }
+
   function save(force) {
     if (!state || state.phase === 'title') return;
     if (!force && Date.now() - lastSave < 10000) return;
@@ -138,6 +254,7 @@
       state.phase = 'prep';
       state.saveAvailable = false;
       setSaveAvailable(false);
+      resetNotices();
       save(true);
       render(true);
       toast('开张吧。');
@@ -154,6 +271,7 @@
       state.saveAvailable = true;
       if (!state.clock) state.clock = { minute: 480, paused: false };
       state.clock.paused = state.phase === 'service';
+      resetNotices();
       render(true);
       if (state.phase === 'service') shell().showPause(true, '回来了。时间还停在离开的时候。');
       toast('第 ' + state.day + ' 天，继续。');
@@ -199,19 +317,13 @@
           const speed = [1, 2, 4].includes(Number(state.settings && state.settings.speed))
             ? Number(state.settings.speed) : 1;
           const result = core().tick(state, 0.1 * speed);
-          if (result && result.events) {
-            for (const ev of result.events) {
-              if (ev.type === 'phase' && ev.phase) {
-                render(true);
-              }
-              if (ev.type === 'toast') toast(ev.message);
-            }
-          }
+          dispatchEvents(result && result.events);
         } catch (err) {
           showError(err.message || String(err));
         }
       }
     }
+    flushNotices();
     render(false);
     if (state.phase !== 'title' && Date.now() - lastSave > 10000) save();
   }

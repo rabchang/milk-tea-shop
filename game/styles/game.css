@@ -1,5 +1,5 @@
 /* =========================================================
-   半糖日常 2.0 · shell / chrome
+   半糖日常 2.2 · shell / chrome
    Base tokens, title, HUD, shop stage and work card come from
    the one-day prototype styles.css. This file only adds the
    full-game shell and integration hooks.
@@ -82,22 +82,56 @@
 @keyframes sceneShimmer { 0%,100% { transform:translateY(0) scale(1); opacity:.5; } 50% { transform:translateY(-6px) scale(1.12); opacity:.85; } }
 
 
-.scene-guests { position:absolute; left:3%; bottom:27%; display:flex; align-items:flex-end; gap:7px; }
+/* 排队客人放在门口（窗前，左上）：左下角留给「最紧急的那位」大气泡。 */
+.scene-guests { position:absolute; left:3%; top:52px; display:flex; align-items:flex-end; gap:7px; }
 .scene-guest { display:flex; flex-direction:column; align-items:center; gap:1px; width:58px; padding:3px 3px 4px; border:2px solid var(--ink); border-radius:12px; background:rgba(255,253,248,.92); box-shadow:2px 2px 0 var(--ink); animation:sceneGuestIn .35s ease-out; }
 .scene-guest-avatar { display:block; width:30px; height:30px; border-radius:8px; overflow:hidden; background:#fff; }
 .scene-guest-avatar svg { width:100%; height:100%; display:block; }
 .scene-guest b { font-size:10.5px; line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .scene-guest em { font-style:normal; font-size:10.5px; color:#a23a52; font-weight:800; }
 .scene-guest.is-vip { border-color:#b8860b; box-shadow:2px 2px 0 #b8860b; }
+/* 耐心条：节点不重建，只改宽度/类名，transition 才播得起来。 */
+.scene-guest-bar { display:block; width:38px; height:4px; margin-top:2px; border-radius:2px; background:#e6d6c2; overflow:hidden; }
+.scene-guest-bar i { display:block; width:100%; height:100%; background:var(--matcha); transition:width .25s linear, background .2s; }
+.scene-guest.is-mid .scene-guest-bar i { background:var(--mango); }
+.scene-guest.is-low .scene-guest-bar i { background:var(--berry); }
+/* 流失：先转身（水平翻转）再走开，而不是状态一变就消失。 */
+.scene-guest.is-leaving { animation:sceneGuestLeave .55s ease-in forwards; pointer-events:none; }
+.scene-guest-more {
+  align-self:flex-end; margin-left:2px; padding:3px 8px; border:1.5px dashed var(--ink); border-radius:999px;
+  background:rgba(255,253,248,.92); font-size:10.5px; font-weight:800; color:var(--ink-2); white-space:nowrap;
+}
+.scene-guest-more[hidden] { display:none; }
 @keyframes sceneGuestIn { from { transform:translateY(8px); opacity:0; } to { transform:translateY(0); opacity:1; } }
+@keyframes sceneGuestLeave {
+  0% { transform:translateX(0) scaleX(1); opacity:1; }
+  30% { transform:translateX(-3px) scaleX(-1); opacity:1; }
+  100% { transform:translateX(-52px) scaleX(-1); opacity:0; }
+}
 
 .scene-crew { position:absolute; right:3%; bottom:40%; display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
 .scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:1.5px solid var(--ink); border-radius:999px; background:rgba(255,253,248,.9); font-size:10.5px; font-weight:800; color:#6b5543; }
 .scene-crew-dot { width:6px; height:6px; border-radius:50%; background:var(--mint); }
+.scene-crew-role { white-space:nowrap; }
+.scene-crew-state { white-space:nowrap; color:var(--ink-3); font-weight:700; }
+.scene-crew-chip.is-working { background:#fff4d9; }
+.scene-crew-chip.is-working .scene-crew-dot { background:var(--mango); }
+.scene-crew-chip.is-break { opacity:.72; }
+.scene-crew-chip.is-break .scene-crew-dot { background:var(--ink-3); }
 .scene-crew-chip.is-tired .scene-crew-dot { background:#e89176; }
+.scene-crew-chip.is-exhausted .scene-crew-dot { background:var(--berry); }
+.scene-crew-chip.is-error { animation:crewError .8s ease-out; }
 .scene-stamina { display:block; width:26px; height:4px; border-radius:2px; background:#e6d6c2; overflow:hidden; position:relative; }
-.scene-stamina::after { content:""; position:absolute; inset:0; width:var(--v,100%); background:var(--mint); }
+.scene-stamina::after { content:""; position:absolute; inset:0; width:var(--v,100%); background:var(--mint); transition:width .25s linear, background .2s; }
 .scene-crew-chip.is-tired .scene-stamina::after { background:#e89176; }
+.scene-crew-chip.is-exhausted .scene-stamina::after { background:var(--berry); }
+@keyframes crewError {
+  0%, 100% { transform:translateX(0); background:rgba(255,253,248,.9); }
+  15% { transform:translateX(-3px); background:#ffdbe4; }
+  35% { transform:translateX(3px); background:#ffdbe4; }
+  55% { transform:translateX(-2px); background:#ffdbe4; }
+  75% { transform:translateX(1px); background:#ffe9ee; }
+}
 
 .scene-deco-row { position:absolute; left:14px; bottom:56px; display:flex; gap:4px; flex-wrap:wrap; max-width:60%; }
 .scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; border:1.5px solid var(--ink); font-size:10.5px; font-weight:900; background:#fff; box-shadow:1px 1px 0 var(--ink); }
@@ -110,10 +144,34 @@
 .stage-card[data-weather="heat"] .scene-svg .rain,
 .stage-card[data-weather="cold"] .scene-svg .rain { display:none; }
 
+/* ---------- 顾客气泡 / 备注 / 飘字 ---------- */
+.stage-customer.is-vip .stage-avatar { border-color:#b8860b; box-shadow:4px 4px 0 #b8860b; }
+.stage-customer.is-vip .stage-name { background:#ffe9a8; }
+.stage-customer.is-hurry .speech { border-color:var(--berry); box-shadow:3px 3px 0 var(--berry); }
+#stage-notes { position:static; }
+#stage-notes .stage-note { top:calc(34% + var(--slot, 0) * 54px); }
+#serve-fx { position:absolute; left:0; right:0; top:14%; z-index:7; height:0; pointer-events:none; }
+.serve-float {
+  position:absolute; left:50%; top:calc(var(--slot, 0) * 30px);
+  padding:4px 11px; border:2px solid var(--ink); border-radius:999px; background:var(--paper);
+  box-shadow:2px 2px 0 var(--ink); font-size:12px; font-weight:900; white-space:nowrap;
+  animation:serveFloat 1.9s ease-out both;
+}
+.serve-float.is-good { background:#e9faf3; }
+.serve-float.is-bad { background:#ffe9ee; color:#8c3348; }
+.serve-float.is-info { background:#fff4d9; }
+@keyframes serveFloat {
+  0% { opacity:0; transform:translate(-50%,12px) scale(.9); }
+  14% { opacity:1; transform:translate(-50%,0) scale(1); }
+  74% { opacity:1; transform:translate(-50%,-18px) scale(1); }
+  100% { opacity:0; transform:translate(-50%,-34px) scale(1); }
+}
+
 @media (max-width: 720px) {
-  .scene-guests { left:2%; bottom:24%; gap:4px; }
+  .scene-guests { left:2%; top:46px; gap:4px; }
   .scene-guest { width:46px; padding:2px; }
   .scene-guest-avatar { width:24px; height:24px; }
   .scene-crew { display:none; }
   .scene-deco-row { left:9px; bottom:44px; }
+  .serve-float { font-size:11px; padding:3px 8px; }
 }

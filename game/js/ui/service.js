@@ -1,4 +1,4 @@
-/* 半糖日常 2.0 · 营业页 UI（MT.UI.Service）
+/* 半糖日常 2.2 · 营业页 UI（MT.UI.Service）
  * 契约：game/docs/CONTRACT.md §4；权威行为在 game/js/core.js，本文件只读 state 并调用 MT.Core。
  * 约定：
  *   - 模块闭包保存 selectedOrderId / draft / tab / result，250ms 重渲染不会丢掉手工杯草稿。
@@ -27,7 +27,9 @@
     { id: 'delivering', label: '配送' },
     { id: 'done', label: '完成' }
   ];
-  const MAX_PER_GROUP = { queued: 12, making: 8, packing: 8, delivering: 8, done: 6 };
+  // 排队上限曾经是 12：新数值下峰值队列能到 15–18 单，被截掉的单玩家既看不见也点不到
+  // （加急/退单都要先看到卡），所以放宽到 24。其余分组是流水线状态，通常不会堆积。
+  const MAX_PER_GROUP = { queued: 24, making: 8, packing: 8, delivering: 8, done: 6 };
   const STATUS_LABEL = { queued: '排队', making: '制作中', ready: '待出杯', packing: '打包中', delivering: '配送中', done: '完成', lost: '流失' };
   const STATION_LABEL = { none: '未排班', prep: '备料台', maker: '制作台', packer: '打包台', rider: '外送', manager: '管理岗' };
   const STAFF_STATUS_LABEL = { idle: '待命', working: '忙碌', break: '休息' };
@@ -110,6 +112,18 @@
     return Math.max(min, Math.min(max, n));
   }
   function asArr(v) { return v == null ? [] : Array.isArray(v) ? v.slice() : [v]; }
+  // 营业中这批料还剩多久过期（游戏分钟）。保质期现在在营业中真的会生效：
+  // 最早到期的那一批先坏，所以取 min(expiresAt)。没有批次返回 null。
+  function shelfLeft(state, ingredientId) {
+    const nowMin = clampNum(state.clock && state.clock.minute, 0, 1e9);
+    let min = Infinity;
+    asArr(state.batches).forEach(function (b) {
+      if (!b || b.ingredientId !== ingredientId || clampNum(b.servings, 0, 1e9) <= 0) return;
+      const exp = Number(b.expiresAt);
+      if (isFinite(exp)) min = Math.min(min, exp);
+    });
+    return min === Infinity ? null : Math.round(min - nowMin);
+  }
   function arrEq(a, b) {
     const x = asArr(a).filter(Boolean).slice().sort();
     const y = asArr(b).filter(Boolean).slice().sort();
@@ -955,9 +969,17 @@
       ? ings.map(i => {
         const b = clampNum(ui.prepBatches[i.id] || 1, 1, 3);
         const stock = C && C.availableServings ? C.availableServings(state, i.id) : 0;
+        // 保质期在营业中生效后，玩家必须能在补料时看到「手上这批还剩多久」，
+        // 否则备多了只会莫名其妙变成废料。
+        const left = shelfLeft(state, i.id);
+        const shelfText = left == null
+          ? ''
+          : left > 0
+            ? ' · <span class="' + (left <= 60 ? 'is-warn' : 'is-muted') + '">保质剩 ' + left + ' 分钟</span>'
+            : ' · <span class="is-warn">已过期</span>';
         return '<div class="svc-prep-ing">' +
           '<div class="svc-prep-ing-main"><b>' + esc(i.name) + '</b>' +
-            '<span>' + fmtMoney(i.cost * i.yield * b) + ' · ' + i.prepMin + ' 分钟 · 出 ' + i.yield * b + ' 份</span></div>' +
+            '<span>' + fmtMoney(i.cost * i.yield * b) + ' · ' + i.prepMin + ' 分钟 · 出 ' + i.yield * b + ' 份' + shelfText + '</span></div>' +
           '<div class="svc-prep-ing-actions">' +
             '<span class="hint">库存 ' + stock + '</span>' +
             '<button type="button" class="svc-mini-step" data-act="prep-batch" data-id="' + esc(i.id) + '" data-dir="-1">−</button>' +

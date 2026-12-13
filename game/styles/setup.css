@@ -1,5 +1,5 @@
 /* =========================================================
-   半糖日常 2.0 · 准备阶段 UI（game/js/ui/setup.js）
+   半糖日常 2.2 · 准备阶段 UI（game/js/ui/setup.js）
    只新增 .setup-* 与少量 #setup-root 作用域样式；基础视觉
    复用 styles.css / styles/game.css 的 .btn/.chip/.eyebrow/
    .card/.empty-hint 等类与 CSS 变量。
@@ -771,4 +771,143 @@
 }
 @media (max-width: 620px) {
   .setup-location-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* =========================================================
+   2.1.2 新增：全局风向横幅 / 结业入口 / 游戏内对话框 /
+   日结趋势图 / 毛利对账 / 结局分项得分
+   （只能改 setup.css，所以打烊 / 日结 / 结局的新类也放在这里）
+   ========================================================= */
+
+/* ---------- 今日风向横幅（准备页所有 tab 可见） ---------- */
+.setup-wind { align-items: flex-start; gap: 4px 10px; }
+.setup-wind > b { flex: 0 0 auto; }
+.setup-wind-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.setup-wind-item > i {
+  font-style: normal; font-weight: 900; color: var(--ink); font-size:10.5px;
+  padding: 1px 6px; border-radius: 999px; background: #f1e2cb; border: 1px solid #dcc5a8;
+}
+.setup-wind-item.is-event > i { background: #ffe9ee; border-color: #e8b6c2; color: #8c3348; }
+.setup-wind-fx { display: flex; flex-wrap: wrap; gap: 2px 9px; }
+.setup-wind-fx span { font-weight: 700; color: var(--ink-2); }
+.setup-wind-fx b { color: var(--ink); font-weight: 900; font-variant-numeric: tabular-nums; }
+.setup-wind-desc { color: var(--ink-3); font-weight: 600; }
+
+/* ---------- 结业入口 ---------- */
+.setup-retire-link {
+  align-self: flex-end; border: 0; background: none; padding: 2px 4px; cursor: pointer;
+  font-size:10.5px; font-weight: 800; color: var(--ink-3); text-decoration: underline;
+  text-underline-offset: 2px; text-decoration-style: dotted;
+}
+.setup-retire-link:hover { color: var(--berry); }
+.setup-retire-card { border-color: #e0cdb6; }
+.setup-retire-card .setup-note { margin-bottom: 8px; }
+
+/* ---------- 菜单毛利口径说明 ---------- */
+.setup-basis { border-style: solid; background: #fffaf1; }
+.setup-basis b { color: var(--ink); }
+
+/* ---------- 游戏内对话框（替代 window.confirm / window.prompt） ---------- */
+.mt-dlg-mask {
+  position: fixed; inset: 0; z-index: 220; display: grid; place-items: center; padding: 18px;
+  background: rgba(42, 33, 24, .55); backdrop-filter: blur(3px);
+}
+.mt-dlg-mask[hidden] { display: none; }
+.mt-dlg {
+  width: min(420px, 92vw); background: var(--paper); border: 3px solid var(--ink); border-radius: 18px;
+  box-shadow: 8px 8px 0 var(--ink); padding: 16px 18px 14px;
+}
+.mt-dlg-title { margin: 0 0 6px; font-size: 20px; font-weight: 900; line-height: 1.2; }
+.mt-dlg-text { margin: 0 0 8px; font-size: 12px; line-height: 1.7; color: var(--ink-2); font-weight: 600; }
+.mt-dlg-text b { color: var(--ink); font-weight: 900; }
+.mt-dlg-meta {
+  margin: 0 0 10px; font-size:10.5px; font-weight: 800; color: var(--ink-3); letter-spacing: .06em;
+}
+.mt-dlg-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.mt-dlg-field span { font-size:10.5px; font-weight: 900; letter-spacing: .14em; color: var(--ink-3); }
+.mt-dlg-input {
+  width: 100%; min-height: 38px; padding: 6px 10px; border: 2px solid var(--ink); border-radius: 10px;
+  background: #fffdf8; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700;
+}
+.mt-dlg-input:focus { outline: 2px solid var(--mango); outline-offset: 1px; }
+.mt-dlg-error {
+  margin: 0 0 8px; padding: 5px 8px; border: 1.5px solid #e4a0ae; border-radius: 8px;
+  background: #fff0f3; color: #8c3348; font-size:10.5px; font-weight: 800;
+}
+.mt-dlg-error[hidden] { display: none; }
+.mt-dlg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* ---------- 打烊页：工资明细 ---------- */
+.cls-wage-ledger { margin-top: 6px; padding-top: 6px; border-top: 1.5px dashed #ecdcc8; }
+.cls-wage-ledger .rline { padding: 2px 0; }
+
+/* ---------- 日结：单品毛利（分摊平台费用） ---------- */
+.cls-drink-row { padding: 5px 0; border-bottom: 1px dashed #eee0cd; min-width: 0; }
+.cls-drink-row:last-child { border-bottom: 0; }
+.cls-drink-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cls-drink-name { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; }
+.cls-drink-name b { font-size: 11px; }
+.cls-drink-gross { font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cls-drink-gross.is-neg { color: #a23a52; }
+.cls-drink-detail { margin-top: 1px; font-size:10.5px; color: var(--ink-3); font-weight: 600; line-height: 1.5; }
+
+/* ---------- 日结：菜单预计毛利 vs 今日实际毛利 ---------- */
+.cls-compare .cls-ledger { margin-top: 4px; }
+.cls-compare .rline { align-items: baseline; }
+.cls-compare .rline span em {
+  display: block; font-style: normal; font-size:10.5px; font-weight: 600; color: var(--ink-3); margin-top: 1px;
+}
+.cls-compare .rline b { white-space: nowrap; }
+
+/* ---------- 日结：近 N 天趋势（内联 SVG） ---------- */
+.cls-trend .card-head { gap: 8px; }
+.cls-trend-ranges { display: inline-flex; gap: 3px; }
+.cls-trend-range {
+  border: 1.5px solid #d9c4ab; border-radius: 999px; background: #fbf2e4; color: var(--ink-2);
+  padding: 2px 7px; font-size:10.5px; font-weight: 800; cursor: pointer;
+}
+.cls-trend-range.is-active { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+.cls-trend-span { margin: 2px 0 6px; font-size:10.5px; font-weight: 700; color: var(--ink-3); }
+.cls-trend-rows { display: flex; flex-direction: column; gap: 7px; }
+.cls-trend-row { min-width: 0; }
+.cls-trend-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cls-trend-meta b { font-size:10.5px; font-weight: 900; }
+.cls-trend-meta span { font-size: 11px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.cls-spark {
+  display: block; width: 100%; height: 38px; margin: 2px 0 1px;
+  border-bottom: 1.5px solid #ecdcc8; background: linear-gradient(180deg, #fffaf1, #fffdf8);
+  border-radius: 6px 6px 0 0;
+}
+.cls-spark-zero { stroke: #c9b49a; stroke-width: 1; stroke-dasharray: 3 3; }
+.cls-trend-foot {
+  display: flex; justify-content: space-between; gap: 8px;
+  font-size:10.5px; font-weight: 700; color: var(--ink-3);
+}
+
+/* ---------- 结局：评级分项得分 ---------- */
+.cert-parts { margin: 12px 0 2px; position: relative; z-index: 1; }
+.cert-parts-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.cert-part {
+  display: grid; grid-template-columns: 62px minmax(0, 1fr) minmax(60px, 110px) auto;
+  align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #ecdcc8;
+  font-size:10.5px; font-weight: 700; color: var(--ink-2);
+}
+.cert-part:last-of-type { border-bottom: 0; }
+.cert-part-name { font-weight: 900; color: var(--ink); }
+.cert-part-actual { min-width: 0; color: var(--ink-3); }
+.cert-part-bar { display: block; height: 8px; border-radius: 4px; background: #efe2d0; overflow: hidden; }
+.cert-part-bar b { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8fb56f, #5bc6b4); }
+.cert-part-score { font-size:10.5px; font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.cert-part.is-neg .cert-part-score { color: #a23a52; }
+.cert-part.is-neg .cert-part-bar b { background: #d9536f; }
+.cert-part.is-off { grid-template-columns: 62px minmax(0, 1fr) auto; }
+.cert-part.is-off .cert-part-score { color: var(--ink-3); }
+.cert-cap {
+  margin: 8px 0 0; padding: 6px 9px; border: 1.5px solid #e4a0ae; border-radius: 8px;
+  background: #fff0f3; color: #8c3348; font-size:10.5px; font-weight: 800; line-height: 1.6;
+}
+@media (max-width: 620px) {
+  .cert-part { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  .cert-part-bar { display: none; }
+  .mt-dlg { padding: 14px 14px 12px; }
 }

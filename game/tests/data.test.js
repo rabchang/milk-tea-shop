@@ -353,20 +353,23 @@ test('EQUIPMENT：7 条线 × 3 级、成本递增、效果清晰（含 DATA_SPE
   assert.equal(Data.BALANCE.equipment.maxLevel, 3);
 });
 
-test('STAFF_ROLES：5 角色、工资区间、字段与站点', () => {
-  const wageRanges = {
-    prep: [100, 180],
-    maker: [120, 220],
-    packer: [90, 150],
-    rider: [100, 180],
-    manager: [250, 400]
+test('STAFF_ROLES：5 角色、工资梯度、字段与站点', () => {
+  // baseWage 是「1 级新手价」，wageStep 是主岗每级涨幅；见 data.js 注释。
+  const wageBands = {
+    prep: [40, 70],
+    maker: [45, 75],
+    packer: [32, 60],
+    rider: [38, 65],
+    manager: [140, 200]
   };
   assert.equal(Data.STAFF_ROLES.length, 5);
   Data.STAFF_ROLES.forEach((role) => {
-    assert.ok(wageRanges[role.id], `未知角色 ${role.id}`);
+    assert.ok(wageBands[role.id], `未知角色 ${role.id}`);
     assert.equal(role.station, role.id);
-    const [min, max] = wageRanges[role.id];
-    assert.ok(role.baseWage >= min && role.baseWage <= max, `${role.id} 工资 ${role.baseWage} 超出 ${min}-${max}`);
+    const [min, max] = wageBands[role.id];
+    assert.ok(role.baseWage >= min && role.baseWage <= max, `${role.id} 1 级工资 ${role.baseWage} 超出 ${min}-${max}`);
+    assert.ok(Number(role.wageStep) > 0, `${role.id} 需要正的 wageStep，工资才会随等级涨`);
+    assert.ok(Number(role.wageStep) >= 20, `${role.id} wageStep 太小，等级涨了工资几乎不动`);
     assert.ok(Array.isArray(role.statKeys) && role.statKeys.length > 0);
     role.statKeys.forEach((key) => assert.ok(STAT_KEYS.includes(key), `${role.id} 未知 statKey ${key}`));
     assert.equal(typeof role.name, 'string');
@@ -444,7 +447,7 @@ test('BALANCE：DATA_SPEC 指定常量与公式系数分区完整', () => {
   assert.ok(Data.BALANCE.prepLatePenaltyStepMin > 0);
   assert.ok(Data.BALANCE.prep.perfectQuality >= Data.BALANCE.prep.goodQuality);
   assert.ok(Data.BALANCE.prep.goodQuality >= Data.BALANCE.prep.autoQuality);
-  const minNumeric = { demand: 2, pricing: 2, review: 2, staff: 2, delivery: 2, prep: 2, equipment: 1, waste: 1 };
+  const minNumeric = { demand: 2, pricing: 2, review: 2, reputation: 4, grade: 6, staff: 2, delivery: 2, prep: 2, equipment: 1, waste: 1 };
   Object.keys(minNumeric).forEach((section) => {
     const value = Data.BALANCE[section];
     assert.ok(value && typeof value === 'object', `BALANCE.${section} 缺失`);
