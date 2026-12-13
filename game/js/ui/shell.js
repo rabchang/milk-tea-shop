@@ -72,7 +72,7 @@
   // 逐块 diff 更新，避免每 250ms 重建 DOM 导致头像/动画频闪。
   const LIVE_SKELETON = '<div class="scene-sky"></div><div class="scene-fx"></div>' +
     '<div class="scene-guests"></div><div class="scene-crew"></div>' +
-    '<div class="scene-deco-row"></div><div class="scene-live-stats"></div>';
+    '<div class="scene-deco-row"></div>';
 
   function ensureLive(liveEl) {
     if (liveEl.__mtLive) return liveEl.__mtLive;
@@ -80,23 +80,11 @@
     const q = sel => liveEl.querySelector(sel);
     liveEl.__mtLive = {
       sky: q('.scene-sky'), fx: q('.scene-fx'), guests: q('.scene-guests'),
-      crew: q('.scene-crew'), deco: q('.scene-deco-row'), stats: q('.scene-live-stats'),
+      crew: q('.scene-crew'), deco: q('.scene-deco-row'),
       guestKey: '', guestNodes: {}, crewKey: '', crewNodes: {},
-      decoKey: '', statsKey: '', skyClass: '', weather: ''
+      decoKey: '', skyClass: '', weather: ''
     };
     return liveEl.__mtLive;
-  }
-
-  function statHtml(state, guestCount) {
-    const stats = state.stats || {};
-    const rp = state.repParts || {};
-    return '<span>已出杯 <b>' + escNum(stats.served || 0) + '</b></span>' +
-      '<span>排队 <b>' + guestCount + '</b></span>' +
-      (stats.lost ? '<span class="is-warn">流失 <b>' + escNum(stats.lost) + '</b></span>' : '') +
-      (rp.taste != null
-        ? '<span>口味 <b>' + Math.round(num(rp.taste, 60)) + '</b></span>' +
-          '<span>速度 <b>' + Math.round(num(rp.speed, 60)) + '</b></span>'
-        : '');
   }
 
   function updateLive(state) {
@@ -201,16 +189,6 @@
       for (let i = 0; i < num(env.music, 0); i++) deco.push('<span class="scene-deco is-note">♪</span>');
       live.deco.innerHTML = deco.join('');
     }
-
-    // 底部数据条：数值变化才改文字。
-    const stats = state.stats || {};
-    const rp = state.repParts || {};
-    const statsKey = [stats.served || 0, guests.length, stats.lost || 0,
-      Math.round(num(rp.taste, 60)), Math.round(num(rp.speed, 60))].join(',');
-    if (statsKey !== live.statsKey) {
-      live.statsKey = statsKey;
-      live.stats.innerHTML = statHtml(state, guests.length);
-    }
   }
   function escNum(v) { return String(Math.max(0, Math.ceil(num(v, 0)))); }
 
@@ -240,7 +218,7 @@
     if (!screen) return;
     if (show) {
       lastFocus = document.activeElement;
-      $('#pause-copy').textContent = copy || '客人还在等。你回来，时间才继续。';
+      $('#pause-copy').textContent = copy || '时间停在这里，客人还等着。';
       screen.hidden = false;
       document.body.classList.add('modal-open');
       $('#btn-resume').focus({ preventScroll:true });
@@ -298,11 +276,13 @@
       if (brand) brand.textContent = shopName;
       const loc = (data().LOCATIONS || []).find(x => x.id === state.locationId);
       const brandSub = $('#brand-sub');
-      if (brandSub) brandSub.textContent = (loc ? loc.name : '街角奶茶店') + ' 2.1';
+      if (brandSub) brandSub.textContent = loc ? loc.name : '街角奶茶店';
       $$('.scene-shop-name').forEach(el => { el.textContent = shopName; });
+      const openT = timeText(num((data().BALANCE || {}).openMinute, 600));
+      const closeT = timeText(num((data().BALANCE || {}).closeMinute, 1200));
       const footer = $('#world-footer');
-      if (footer) footer.textContent = shopName + ' 2.1 · 街角小店，明天见。';
-      document.title = shopName + ' · 半糖日常 2.1';
+      if (footer) footer.textContent = shopName + ' · 营业时间 ' + openT + '–' + closeT;
+      document.title = shopName + ' · 半糖日常';
       const temp = { sunny: 24, cloudy: 21, rain: 18, heat: 32, cold: 9 }[state.weatherId] || 22;
       const weatherText = weatherName(state.weatherId) + ' · ' + temp + '°';
       $('#hud-day').textContent = state.day;
@@ -333,28 +313,28 @@
       const guests = (state.orders || []).filter(o => o.type === 'walkin' && (o.status === 'queued' || o.status === 'making')).length;
 
       const meta = {
-        prep: { eyebrow:'DAY ' + state.day + ' · PREP', title:'开店准备', badge:'第 ' + state.day + ' 天' },
-        service: { eyebrow:'DAY ' + state.day + ' · OPEN', title:'营业中', badge:'营业' },
-        closing: { eyebrow:'DAY ' + state.day + ' · CLOSE', title:'打烊与日结', badge:'收店' }
-      }[phase] || { eyebrow:'DAY ' + state.day, title:'半糖日常', badge:'' };
+        prep: { eyebrow:'开门前，把今天的料备齐', title:'开店准备' },
+        service: { eyebrow:'客人在等，先看谁最急', title:'营业中' },
+        closing: { eyebrow:'把剩下的料和账清一清', title:'打烊与日结' }
+      }[phase] || { eyebrow:'第 ' + state.day + ' 天', title:'半糖日常' };
       $('#work-eyebrow').textContent = meta.eyebrow;
       $('#work-title').textContent = meta.title;
-      $('#work-badge').textContent = meta.badge;
 
       $('#setup-root').hidden = phase !== 'prep';
       $('#service-root').hidden = phase !== 'service';
       $('#closing-root').hidden = phase !== 'closing';
 
-      const tag = phase === 'prep' ? '准备中' : phase === 'service' ? (state.clock?.paused ? '已暂停' : 'OPEN · 营业中') : '打烊中';
+      const tag = phase === 'prep' ? '准备中' : phase === 'service' ? (state.clock?.paused ? '已暂停' : '营业中') : '打烊中';
       $('#stage-tag').textContent = tag;
       $('#stage-card').classList.toggle('is-open', phase === 'service' && !state.clock?.paused);
-      $('#stage-weather').textContent = weatherText;
       $('#stage-hint').textContent = phase === 'prep'
         ? '茶要现泡，珍珠要现煮。开门前先把料备齐。'
         : phase === 'service'
           ? (guests ? guests + ' 位客人在等，先做最着急的一杯。' : '客人还没来，检查菜单和备料。')
           : '把今天的账算清楚。';
-      $('#stage-queue').textContent = '第 ' + state.day + ' 天' + (phase === 'service' ? ' · 排队 ' + guests : ' · ' + weatherName(state.weatherId));
+      $('#stage-queue').textContent = phase === 'service'
+        ? '排队 ' + guests + ' 位'
+        : phase === 'prep' ? '还没开门' : '正在收尾';
       const pauseVisible = phase === 'prep' || phase === 'service';
       $('#btn-pause').hidden = !pauseVisible;
       $('#btn-pause-head').hidden = !pauseVisible;
@@ -365,7 +345,7 @@
     if (cont) cont.hidden = !state.saveAvailable;
     $('#title-save-note').textContent = state.saveAvailable
       ? '上次的店还开着。'
-      : '今天也认真做一杯。';
+      : '存档在这台浏览器里，关掉也还在。';
   }
 
   window.MT = window.MT || {};

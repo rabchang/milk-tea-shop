@@ -1,5 +1,5 @@
 /* =========================================================
-   鍗婄硸鏃ュ父 2.0 路 shell / chrome
+   半糖日常 2.0 · shell / chrome
    Base tokens, title, HUD, shop stage and work card come from
    the one-day prototype styles.css. This file only adds the
    full-game shell and integration hooks.
@@ -10,7 +10,7 @@
 .hud-phase {
   display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px;
   border: 1.5px solid var(--ink); border-radius: 999px; background: #fbf0de;
-  font-size: 9px; font-weight: 900; letter-spacing: .08em; white-space: nowrap;
+  font-size:10.5px; font-weight: 900; letter-spacing: .08em; white-space: nowrap;
 }
 #btn-continue:not([hidden]) { background: #edf9f2; }
 
@@ -40,10 +40,10 @@
 /* Empty-state helper used by setup/service modules. */
 .empty-hint {
   border: 1.5px dashed #d8c1a7; border-radius: 12px; padding: 18px 14px;
-  text-align: center; color: var(--ink-3); font-size: 10px; line-height: 1.65;
+  text-align: center; color: var(--ink-3); font-size:10.5px; line-height: 1.65;
   background: #fffaf1; font-weight: 600;
 }
-.mini-label { font-size: 8.5px; font-weight: 900; letter-spacing: .12em; color: var(--ink-3); }
+.mini-label { font-size:10.5px; font-weight: 900; letter-spacing: .12em; color: var(--ink-3); }
 .ui-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .ui-spread { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .ui-scroll-x { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
@@ -81,22 +81,18 @@
 @keyframes sceneSnow { 0% { transform:translateY(-10%) translateX(0); } 100% { transform:translateY(330%) translateX(14px); } }
 @keyframes sceneShimmer { 0%,100% { transform:translateY(0) scale(1); opacity:.5; } 50% { transform:translateY(-6px) scale(1.12); opacity:.85; } }
 
-.scene-live-stats { position:absolute; left:50%; bottom:54px; transform:translateX(-50%); display:flex; flex-wrap:wrap; justify-content:center; gap:4px; max-width:72%; }
-.scene-live-stats span { padding:2px 7px; border:1px solid rgba(42,33,24,.25); border-radius:999px; background:rgba(255,253,248,.82); font-size:8.5px; font-weight:800; color:#6b5543; }
-.scene-live-stats b { color:var(--ink); }
-.scene-live-stats .is-warn { background:#ffe9ee; border-color:#e8b7c7; color:#a23a52; }
 
 .scene-guests { position:absolute; left:3%; bottom:27%; display:flex; align-items:flex-end; gap:7px; }
 .scene-guest { display:flex; flex-direction:column; align-items:center; gap:1px; width:58px; padding:3px 3px 4px; border:2px solid var(--ink); border-radius:12px; background:rgba(255,253,248,.92); box-shadow:2px 2px 0 var(--ink); animation:sceneGuestIn .35s ease-out; }
 .scene-guest-avatar { display:block; width:30px; height:30px; border-radius:8px; overflow:hidden; background:#fff; }
 .scene-guest-avatar svg { width:100%; height:100%; display:block; }
-.scene-guest b { font-size:8px; line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.scene-guest em { font-style:normal; font-size:7px; color:#a23a52; font-weight:800; }
+.scene-guest b { font-size:10.5px; line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.scene-guest em { font-style:normal; font-size:10.5px; color:#a23a52; font-weight:800; }
 .scene-guest.is-vip { border-color:#b8860b; box-shadow:2px 2px 0 #b8860b; }
 @keyframes sceneGuestIn { from { transform:translateY(8px); opacity:0; } to { transform:translateY(0); opacity:1; } }
 
 .scene-crew { position:absolute; right:3%; bottom:40%; display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
-.scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:1.5px solid var(--ink); border-radius:999px; background:rgba(255,253,248,.9); font-size:7.5px; font-weight:800; color:#6b5543; }
+.scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:1.5px solid var(--ink); border-radius:999px; background:rgba(255,253,248,.9); font-size:10.5px; font-weight:800; color:#6b5543; }
 .scene-crew-dot { width:6px; height:6px; border-radius:50%; background:var(--mint); }
 .scene-crew-chip.is-tired .scene-crew-dot { background:#e89176; }
 .scene-stamina { display:block; width:26px; height:4px; border-radius:2px; background:#e6d6c2; overflow:hidden; position:relative; }
@@ -104,7 +100,7 @@
 .scene-crew-chip.is-tired .scene-stamina::after { background:#e89176; }
 
 .scene-deco-row { position:absolute; left:14px; bottom:56px; display:flex; gap:4px; flex-wrap:wrap; max-width:60%; }
-.scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; border:1.5px solid var(--ink); font-size:8px; font-weight:900; background:#fff; box-shadow:1px 1px 0 var(--ink); }
+.scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:6px; border:1.5px solid var(--ink); font-size:10.5px; font-weight:900; background:#fff; box-shadow:1px 1px 0 var(--ink); }
 .scene-deco.is-plant { background:#e4f2df; }
 .scene-deco.is-lamp { background:#fff4d9; }
 .scene-deco.is-seat { background:#fde9c9; }
@@ -115,8 +111,6 @@
 .stage-card[data-weather="cold"] .scene-svg .rain { display:none; }
 
 @media (max-width: 720px) {
-  .scene-live-stats { bottom:42px; left:50%; gap:3px; max-width:88%; }
-  .scene-live-stats span { font-size:7px; padding:1px 5px; }
   .scene-guests { left:2%; bottom:24%; gap:4px; }
   .scene-guest { width:46px; padding:2px; }
   .scene-guest-avatar { width:24px; height:24px; }
