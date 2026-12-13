@@ -444,11 +444,6 @@
     if (!C || typeof C.canConsumeCup !== 'function' || !order.targetCup) return false;
     return safe(function () { return !C.canConsumeCup(state, order.targetCup).ok; }, false);
   }
-  function repPartsText(state) {
-    const rp = state.repParts || {};
-    const v = k => Math.round(clampNum(Number(rp[k] != null ? rp[k] : state.rep), 0, 100));
-    return '口味 ' + v('taste') + ' · 速度 ' + v('speed') + ' · 服务 ' + v('service') + ' · 性价比 ' + v('value');
-  }
 
   // ---------------------------------------------------------------
   // 顶栏
@@ -480,15 +475,11 @@
     const stats = state.stats || {};
     return '<div class="svc-top">' +
       '<div class="svc-chips">' +
-        '<span class="chip svc-clock" title="营业时钟">' + esc(timeText(minute)) + '</span>' +
-        '<span class="chip">现金 <b>' + esc(fmtMoney(state.cash)) + '</b></span>' +
         '<span class="chip">堂食 <b>' + activeWalkinCount(state) + '</b></span>' +
         '<span class="chip">外卖 <b>' + activeDeliveryCount(state) + '</b></span>' +
         (fx ? '<span class="chip" title="今日实际排单 / 预计排单">目标 <b>' + esc(target) + '</b> · 已出 ' + esc(servedNow) + (target ? ' · ' + donePct + '%' : '') + '</span>' : '') +
         (peak ? '<span class="chip svc-peak-chip" title="当前是今天的客流高峰">' + esc(peak.label || '高峰') + '</span>' : '') +
-        '<span class="chip chip-rep" title="口碑 ' + Math.round(state.rep) + ' / 100 · ' + esc(repPartsText(state)) + '">口碑 <b>' + Math.round(state.rep) + '</b> <em>' + esc(repPartsText(state)) + '</em></span>' +
         closeChip +
-        '<span class="chip">已出杯 <b>' + esc(stats.served || 0) + '</b></span>' +
         (stats.stockoutLost ? '<span class="chip svc-warn-chip" title="缺料等到耐心结束才离开的客人">缺料流失 <b>' + esc(stats.stockoutLost) + '</b></span>' : '') +
         (stats.lost ? '<span class="chip svc-warn-chip">流失 <b>' + esc(stats.lost) + '</b></span>' : '') +
       '</div>' +
@@ -544,7 +535,7 @@
       : (review ? review.text : '这杯已经交给顾客。');
     return '<section class="result-card svc-result-card">' +
       '<div class="result-avatar">' + avatar + '</div>' +
-      '<p class="result-tier">' + (r.pendingDelivery ? 'DELIVERY · ' + esc(r.drinkName) : 'SERVED · ' + esc(name)) + '</p>' +
+      '<p class="result-tier">' + (r.pendingDelivery ? '外卖 · ' + esc(r.drinkName) : '已出杯 · ' + esc(name)) + '</p>' +
       '<h2>' + esc(title) + '</h2>' +
       '<div class="result-score">' + esc(score) + '<small>' + (r.pendingDelivery ? '' : ' 星') + '</small></div>' +
       '<p class="result-copy">“' + esc(copy) + '”</p>' +
@@ -979,8 +970,8 @@
       : '<div class="empty-hint">这个工位还没有解锁的原料。</div>';
     return '<div class="svc-prep-mask">' +
       '<section class="svc-prep-panel" role="dialog" aria-modal="true" aria-label="营业中备料">' +
-        '<header class="svc-prep-head"><div><p class="eyebrow">BACK OF HOUSE</p><h2>备料间</h2>' +
-          '<span>营业中补料，客人还在等。</span></div>' +
+        '<header class="svc-prep-head"><div><h2>备料间</h2>' +
+          '<span>营业中也能补料，客人还在等。</span></div>' +
           '<button class="icon-btn" type="button" data-act="close-prep" aria-label="关闭备料">✕</button></header>' +
         '<div class="svc-prep-tabs">' + PREP_STATIONS.map(s =>
           '<button type="button" class="svc-prep-tab' + (s.id === station ? ' is-active' : '') + '" data-act="prep-station" data-station="' + s.id + '">' +

@@ -10,10 +10,10 @@
   const SETTLE_ID = 'settle-root';
   const GRADE_TITLE = { S: '传奇小店', A: '街角名店', B: '稳稳的小店', C: '还在摸索' };
   const GRADE_STORY = {
-    S: '从第一天的手忙脚乱，到最后一天门口排起小队。你把「半糖日常」做成了附近人绕路也要来的招牌，这家小店有了自己的名字。',
-    A: '15 天里，你把节奏稳了下来：该备的料没缺，该出的杯没慌。街角的小店有了熟客，也有了继续开下去的理由。',
-    B: '有几天手忙脚乱，也有几天刚刚好。15 天后，这家小店还稳稳地站在街角，账本上写着「明天再努力一点」。',
-    C: '缺料、超时、亏损都发生过。店还开着，明天继续。'
+    S: '第 15 天打烊时，门口还有人等。熟客会替你跟新客人说，这家的珍珠是现煮的。账上第一次不用精打细算，这家店算是站住了。',
+    A: '十五天里，备料没怎么断过，出杯也没乱过阵脚。熟客开始有点头之交，账上有了余钱，可以想想接下来添什么。',
+    B: '忙的时候乱过，闲的时候也发过愁。十五天下来，店还开着，账没塌，附近的人知道这儿有杯奶茶。',
+    C: '缺过料，超过时，也亏过钱。十五天到了，店还开着。明天再试。'
   };
   const STATION_LABEL = { none: '未排班', prep: '备料台', maker: '制作台', packer: '打包台', rider: '外送', manager: '管理岗' };
   const STAFF_STATUS_LABEL = { idle: '待命', working: '忙碌', break: '休息' };
@@ -210,8 +210,8 @@
     }).join('');
     return '<section class="card cls-card">' +
       '<div class="card-head">' +
-        '<div><p class="eyebrow">DAY ' + esc(state.day) + ' · CLOSING</p><span class="label">今日小结</span></div>' +
-        '<span class="chip">' + esc(weatherName(state.weatherId)) + ' · 打烊 ' + esc(timeText(state.clock && state.clock.minute)) + '</span>' +
+        '<div><span class="label">今日小结</span></div>' +
+        '<span class="chip">打烊 ' + esc(timeText(state.clock && state.clock.minute)) + '</span>' +
       '</div>' +
       '<div class="forecast-grid cls-stats">' +
         '<div class="f-stat"><span>今日订单</span><strong>' + esc(stats.orders || 0) + '<em>单</em></strong></div>' +
@@ -263,16 +263,14 @@
     function optionHtml(id, opt) {
       const active = chosen === id;
       const disabled = !!chosen;
-      const eco = Number(opt.eco) || 0;
       const rep = Number(opt.rep) || 0;
       return '<button class="waste-option' + (active ? ' is-active' : '') + '" type="button" data-act="waste" data-choice="' + id + '"' +
         ' data-focus="waste-' + id + '"' + (disabled ? ' disabled aria-disabled="true"' : '') + '>' +
         '<b>' + esc(opt.label || (id === 'recycle' ? '分类回收' : '直接丢弃')) + '</b>' +
         '<span>' + (id === 'recycle'
-          ? '剩余原料集中分类回收，更环保，口碑 '+ (rep > 0 ? '+' : '') + rep + '。'
-          : '直接作为垃圾丢弃，省钱但会扣口碑 ' + rep + '。') + '</span>' +
-        '<em class="' + (eco > 0 ? 'eco-good' : 'eco-bad') + '">处理费 ' + esc(fmtMoney(opt.cost || 0)) +
-          ' · 环保 ' + (eco > 0 ? '+' : '') + eco + ' · 口碑 ' + (rep > 0 ? '+' : '') + rep + '</em>' +
+          ? '剩料分类处理，处理费高一点，口碑 ' + (rep > 0 ? '+' : '') + rep + '。'
+          : '直接当垃圾倒掉，不付处理费，口碑 ' + rep + '。') + '</span>' +
+        '<em>处理费 ' + esc(fmtMoney(opt.cost || 0)) + ' · 口碑 ' + (rep > 0 ? '+' : '') + rep + '</em>' +
       '</button>';
     }
     return '<div class="waste-options">' + optionHtml('recycle', opts.recycle) + optionHtml('discard', opts.discard) + '</div>' +
@@ -289,7 +287,7 @@
       '</div>' +
       leftoverListHtml(state) +
       '<div class="receipt-rule"></div>' +
-      '<div class="cls-subhead"><span class="label">废料处理</span><span class="hint">处理费 / 环保 / 口碑</span></div>' +
+      '<div class="cls-subhead"><span class="label">废料处理</span><span class="hint">处理费 / 口碑</span></div>' +
       wastePickerHtml(state) +
     '</section>';
   }
@@ -314,7 +312,7 @@
     const profit = grossProfit - fixedCosts;
     return '<section class="card cls-card">' +
       '<div class="card-head">' +
-        '<div><p class="eyebrow">TODAY\'S LEDGER</p><span class="label">毛利 / 工资 / 房租与预计净利</span></div>' +
+        '<div><span class="label">毛利 / 工资 / 房租与预计净利</span></div>' +
         '<span class="hint">日结时统一扣除</span>' +
       '</div>' +
       '<div class="cls-ledger">' +
@@ -332,7 +330,7 @@
         '<div class="rline total"><span>预计净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         '<div class="rline muted"><span>当前现金余额</span><b>' + esc(fmtMoney(state.cash)) + '</b></div>' +
       '</div>' +
-      '<p class="cls-note">毛利 = 收入 − 原料 / 耗材 / 平台费；净利再扣工资、房租与废料。钱不够就先借，利息 5%，最多四笔。</p>' +
+      '<p class="cls-note">毛利 = 收入 − 原料 / 耗材 / 平台费；净利再扣工资、房租与废料。现金不够时按缺口自动借应急款，利息 5%，本金和利息都记债。</p>' +
       '<button class="btn btn-primary cls-settle-btn" type="button" data-act="settle" data-focus="settle">日结 →</button>' +
     '</section>';
   }
@@ -432,7 +430,7 @@
     const isLastDay = Number(state.day) >= 15;
     return '<div class="receipt-card">' +
       '<div class="receipt-head">' +
-        '<div><span class="receipt-shop">' + esc(state.shopName || '半糖日常') + ' · MILK TEA</span>' +
+        '<div><span class="receipt-shop">' + esc(state.shopName || '半糖日常') + ' · 手作茶饮</span>' +
           '<h2>第 ' + esc(S.day || state.day) + ' 天 · 日结单</h2>' +
           '<p>' + esc(weatherName(state.weatherId)) + ' · 营业结束</p></div>' +
         '<span class="receipt-stamp">已结算</span>' +
@@ -542,13 +540,13 @@
     const isLastDay = Number(state.day) >= 15;
     const nextLabel = isLastDay ? '查看 15 天结局 →' : '下一天 · 第 ' + (Number(state.day) + 1) + ' 天 →';
     const tips = [
-      '钱不够就先借，债务明天还在。',
-      '口碑由每一杯的评价累积，评价越高明天客流越大。',
-      '升级设备、研发新配方，明天就能做更多饮品。'
+      '现金见底会自动借应急款，利息 5%，记得看债务。',
+      '今天的差评会拖明天客流。口味、速度、服务、性价比，哪项低先补哪项。',
+      '设备升级和研发不是摆设，明天就能少等一会儿。'
     ][Number(state.day) % 3];
     return '<div class="settle-side">' +
-      '<div class="settle-grade"><b>' + esc(grade) + '</b><span>' + esc(GRADE_TITLE[grade] || '') + ' · 第 ' + esc(state.day) + ' 天日结</span>' +
-        '<span class="grade-stamp">' + (isLastDay ? 'FINAL DAY' : 'DAY CLEAR') + '</span></div>' +
+      '<div class="settle-grade"><b>' + esc(grade) + '</b><span>' + esc(GRADE_TITLE[grade] || '') + ' · 日结</span>' +
+        '<span class="grade-stamp">' + (isLastDay ? '第 15 天' : '今日打烊') + '</span></div>' +
       '<section class="card side-card">' +
         '<div class="card-head"><span class="label">今日成绩</span><span class="rep-badge">' + esc(served) + ' 杯</span></div>' +
         '<div class="settle-stats">' +
@@ -604,13 +602,11 @@
       return '<div class="cert-stat"><span>' + esc(label) + '</span><b>' + esc(value) + '</b>' + (unit ? '<em>' + esc(unit) + '</em>' : '') + '</div>';
     };
     return '<div class="ending-wrap">' +
-      '<div class="ending-deco" aria-hidden="true"><span class="s1">★</span><span class="s2">✳</span><span class="s3">♥</span><span class="s4">✧</span><span class="s5">★</span></div>' +
       '<div class="cert">' +
-        '<div class="cert-top"><span class="cert-kicker">HALF SUGAR DAYS · 15 DAYS</span><span class="cert-seal">ENDING</span></div>' +
+        '<div class="cert-top"><span class="cert-kicker">半糖日常 · 十五天经营账</span><span class="cert-seal">结业</span></div>' +
         '<div class="cert-main">' +
-          '<div class="grade-badge"><span>' + esc(grade) + '</span><small>FINAL GRADE</small></div>' +
+          '<div class="grade-badge"><span>' + esc(grade) + '</span><small>最终评级</small></div>' +
           '<div class="cert-copy">' +
-            '<p class="eyebrow">DAY 15 · 经营结局</p>' +
             '<h1>' + esc(GRADE_TITLE[grade] || '街角小店') + '</h1>' +
             '<p class="cert-story">' + esc(story) + ' 这 15 天你端出 ' + esc(served) + ' 杯奶茶，总营业额 ' + esc(fmtMoney(revenue)) +
               '，净利 ' + esc(fmtMoney(profit)) + (Number(state.debt) > 0 ? '，还背着 ' + esc(fmtMoney(state.debt)) + ' 债务。' : '，账本终于有了余额。') + '</p>' +

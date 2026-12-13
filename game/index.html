@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>半糖日常 2.1 · 街角奶茶店</title>
-<meta name="description" content="半糖日常 2.1：备料、研发、定价、团购、手工做茶、员工流水线、外卖、选址与连锁的奶茶店经营游戏。">
+<title>半糖日常 · 街角奶茶店</title>
+<meta name="description" content="半糖日常：备料、研发、定价、团购、手工做茶、员工流水线、外卖、选址与连锁的奶茶店经营游戏。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f2b441'/%3E%3Cpath d='M9 11h14l-2 14H11Z' fill='%23fff6e7' stroke='%232a2118' stroke-width='2'/%3E%3Cpath d='M16 9V5' stroke='%232a2118' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="styles/game.css">
@@ -48,7 +48,7 @@
 </svg>
 
 <header class="flowbar" id="flowbar" hidden>
-  <div class="flow-brand">半糖日常 <em>2.1</em></div>
+  <div class="flow-brand">半糖日常</div>
   <ol class="flow-steps" id="flow-steps">
     <li data-step="prep"><b>1</b><span>准备</span></li>
     <li data-step="service"><b>2</b><span>营业</span></li>
@@ -63,7 +63,7 @@
 <header class="hud" id="hud" hidden>
   <div class="brand">
     <span class="brand-mark"><svg class="ic"><use href="#i-cup"/></svg></span>
-    <span class="brand-text"><b id="brand-name">半糖日常</b><small id="brand-sub">街角奶茶店 2.1</small></span>
+    <span class="brand-text"><b id="brand-name">半糖日常</b><small id="brand-sub">街角奶茶店</small></span>
   </div>
   <div class="hud-divider"></div>
   <div class="day-chip">
@@ -94,31 +94,18 @@
   <section class="screen screen-title" id="screen-title">
     <div class="title-grid">
       <div class="title-copy">
-        <span class="title-kicker">15 天 · 从一家街角小店开始</span>
         <h1 class="title-h1">半糖<span class="hl">日常</span></h1>
-        <p class="title-en">HALF SUGAR DAYS · 2.1</p>
-        <p class="title-sub">茶要现泡，珍珠要现煮。<br>定价、雇人、送外卖，都由你说了算。</p>
+        <p class="title-en">HALF SUGAR DAYS</p>
+        <p class="title-sub">八点起火煮茶，十点开门。<br>十五天，看这家小店的账能不能转正。</p>
         <div class="title-actions">
           <button class="btn btn-primary btn-lg" type="button" id="btn-new">新开一家 <svg class="ic" style="width:16px;height:16px"><use href="#i-arrow"/></svg></button>
           <button class="btn" type="button" id="btn-continue" hidden>继续经营</button>
           <button class="btn btn-ghost" type="button" data-help>玩法说明</button>
         </div>
-        <div class="title-feats">
-          <span class="feat">105 款饮品 · 41 种原料</span>
-          <span class="feat">研发 · 设备</span>
-          <span class="feat">店员 · 外卖</span>
-          <span class="feat">做错也能出杯</span>
-          <span class="feat">15 天，把小店开下去</span>
-        </div>
-        <p class="title-foot" id="title-save-note">今天也认真做一杯。</p>
+        <p class="title-foot" id="title-save-note">存档在这台浏览器里，关掉也还在。</p>
       </div>
       <div class="hero-art">
-        <span class="floaty f1">★</span>
-        <span class="floaty f2">✳</span>
-        <span class="floaty f3">♥</span>
         <div class="hero-frame"><div class="scene-mount" aria-hidden="true"></div></div>
-        <div class="hero-sticker">今日营业中</div>
-        <div class="hero-caption"><b>半糖日常 2.1</b>街角小店，今日营业中。</div>
       </div>
     </div>
   </section>
@@ -131,7 +118,6 @@
         <div class="scene-live" id="scene-live" aria-hidden="true"></div>
         <div class="stage-top">
           <span class="scene-tag" id="stage-tag">准备中</span>
-          <span class="stage-weather" id="stage-weather"><i class="sun-dot"></i> 晴 · 24°</span>
         </div>
         <div class="stage-customer" id="stage-customer" hidden>
           <div class="speech"><span id="stage-bubble"></span></div>
@@ -143,7 +129,7 @@
         </div>
         <div class="stage-bottom">
           <span class="stage-hint" id="stage-hint">茶要现泡，珍珠要现煮。</span>
-          <span class="queue-pill" id="stage-queue">第 1 天</span>
+          <span class="queue-pill" id="stage-queue">还没开门</span>
         </div>
         <div id="stage-notes" aria-hidden="true"></div>
         <div id="serve-fx" aria-hidden="true"></div>
@@ -152,14 +138,13 @@
       <div class="work-card" id="work-card">
         <div class="work-head">
           <div>
-            <p class="eyebrow" id="work-eyebrow">DAY 1 · PREP</p>
+            <p class="eyebrow" id="work-eyebrow">开门前，把今天的料备齐</p>
             <h1 id="work-title">开店准备</h1>
           </div>
           <div class="work-head-actions">
             <button class="icon-btn" type="button" id="btn-pause-head" aria-label="暂停" title="暂停" hidden>
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
             </button>
-            <span class="work-badge" id="work-badge">第 1 天</span>
           </div>
         </div>
         <div class="work-body" id="work-body">
@@ -169,7 +154,7 @@
         </div>
       </div>
     </div>
-    <footer class="world-footer" id="world-footer">半糖日常 2.1 · 街角小店，明天见。</footer>
+    <footer class="world-footer" id="world-footer">半糖日常 · 营业时间 10:00–20:00</footer>
   </section>
 
   <!-- ================= 日结 ================= -->
@@ -181,9 +166,8 @@
 <!-- ================= 暂停 ================= -->
 <div class="pause-screen" id="pause-screen" hidden>
   <div class="pause-card">
-    <p class="eyebrow">TAKE A BREATH</p>
     <h2>已暂停</h2>
-    <p id="pause-copy">客人还在等。你回来，时间才继续。</p>
+    <p id="pause-copy">时间停在这里，客人还等着。</p>
     <button class="btn btn-primary btn-lg" type="button" id="btn-resume">继续营业 →</button>
     <span class="pause-note">按 P 或 Esc 继续</span>
   </div>
@@ -194,8 +178,7 @@
   <div class="modal help-modal" id="help-modal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <header class="modal-head">
       <div class="modal-title">
-        <p class="eyebrow">HOW TO RUN THE SHOP</p>
-        <h2 id="help-title">从备料到日结</h2>
+        <h2 id="help-title">一天怎么过</h2>
       </div>
       <button class="icon-btn modal-close" type="button" data-close-help aria-label="关闭玩法说明"><svg class="ic"><use href="#i-close"/></svg></button>
     </header>
@@ -205,8 +188,8 @@
       <div class="help-step"><span class="help-num">3</span><div><b>营业 · 做茶</b><p>照小票做茶。做错也能出杯，只是客人未必满意。忙不过来可以给员工换岗、给订单加急；缺料时可以告诉客人售罄。亲手做的正确杯有额外小费。</p></div></div>
       <div class="help-step"><span class="help-num">4</span><div><b>打烊 · 日结</b><p>处理剩料，付工资房租，看看今天赚没赚。15 天后结算评级。</p></div></div>
     </div>
-    <p class="help-note">品牌与产品只作灵感参考，不使用真实 Logo。按 P 暂停；顶部 1×/2×/4× 可调节游戏速度。</p>
-    <div class="help-actions"><button class="btn btn-primary" type="button" data-close-help>开始吧</button></div>
+    <p class="help-note">按 P 暂停；顶部 1×/2×/4× 可调节游戏速度。每天 10:00 开门，20:00 打烊。</p>
+    <div class="help-actions"><button class="btn btn-primary" type="button" data-close-help>回去开店</button></div>
   </div>
 </div>
 
@@ -300,7 +283,7 @@
     <line x1="386" y1="212" x2="386" y2="190" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
     <line x1="386" y1="212" x2="402" y2="220" stroke="#2a2118" stroke-width="3" stroke-linecap="round"/>
     <circle cx="386" cy="212" r="4" fill="#ef7d9a"/>
-    <text x="386" y="270" text-anchor="middle" font-size="9" fill="#9b836d" letter-spacing="2.4" font-family="inherit">SWEET TIME</text>
+    <text x="386" y="270" text-anchor="middle" font-size="9" fill="#9b836d" letter-spacing="2.4" font-family="inherit">营业中</text>
   </g>
   <g>
     <rect x="332" y="302" width="120" height="12" rx="4" fill="#c98a5e" stroke="#2a2118" stroke-width="3"/>
@@ -315,7 +298,7 @@
   <g transform="rotate(-1.2 590 252)">
     <rect x="462" y="136" width="258" height="232" rx="14" fill="#2a2118" stroke="#2a2118" stroke-width="4"/>
     <rect x="472" y="146" width="238" height="212" rx="8" fill="none" stroke="#fff6e7" stroke-opacity=".5" stroke-width="2" stroke-dasharray="4 7"/>
-    <text x="591" y="178" text-anchor="middle" font-size="10.5" letter-spacing="4" fill="#e7c9a4" font-family="inherit">TODAY'S SPECIAL</text>
+    <text x="591" y="178" text-anchor="middle" font-size="10.5" letter-spacing="4" fill="#e7c9a4" font-family="inherit">今日特调</text>
     <text class="chalk-name" x="591" y="218" text-anchor="middle" font-size="31" font-weight="900" fill="#fff6e7" letter-spacing="2" font-family="inherit">多肉葡萄</text>
     <circle cx="591" cy="248" r="22" fill="#f2b441" stroke="#fff6e7" stroke-width="2"/>
     <text class="chalk-price" x="591" y="255" text-anchor="middle" font-size="15" font-weight="900" fill="#2a2118" font-family="inherit">¥22</text>
@@ -409,7 +392,7 @@
       <path d="M582 480h44" stroke="#2a2118" stroke-width="3"/>
       <circle cx="596" cy="498" r="6" fill="#f2b441" stroke="#2a2118" stroke-width="1.5"/>
       <circle cx="610" cy="503" r="6" fill="#f2b441" stroke="#2a2118" stroke-width="1.5"/>
-      <text x="604" y="526" text-anchor="middle" font-size="8" font-weight="900" fill="#6b5543" font-family="inherit">TIPS</text>
+      <text x="604" y="526" text-anchor="middle" font-size="8" font-weight="900" fill="#6b5543" font-family="inherit">小费</text>
     </g>
     <!-- 猫 -->
     <g>
@@ -444,7 +427,7 @@
       <rect x="248" y="22" width="264" height="70" rx="12" fill="#fff6e7" stroke="#2a2118" stroke-width="4"/>
       <rect x="255" y="29" width="250" height="56" rx="8" fill="none" stroke="#e3c8aa" stroke-width="1.5" stroke-dasharray="4 5"/>
       <text class="scene-shop-name" x="380" y="54" text-anchor="middle" font-size="29" font-weight="900" fill="#2a2118" letter-spacing="3" font-family="inherit">半糖日常</text>
-      <text x="380" y="73" text-anchor="middle" font-size="8" fill="#6b5543" letter-spacing="2.5" font-family="inherit">MILK TEA &amp; DAYDREAMS</text>
+      <text x="380" y="73" text-anchor="middle" font-size="8" fill="#6b5543" letter-spacing="2.5" font-family="inherit">现泡茶 · 手作奶盖</text>
       <circle cx="496" cy="33" r="10" fill="#ef7d9a" stroke="#2a2118" stroke-width="2"/>
       <path d="M496 28l1.6 4.6 4.8.3-3.8 3 1.2 4.7-3.8-2.7-3.8 2.7 1.2-4.7-3.8-3 4.8-.3Z" fill="#fff6e7"/>
     </g>

@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const Data = require('../js/data.js');
 const C = require('../js/core.js');
 
 test('prep can never soft-lock past closing time: auto close → settle → next day', () => {
@@ -41,6 +42,21 @@ test('employee candidates can only be generated once per day even if emptied', (
   assert.equal(s.staff.candidates.length, 0);
   const second = C.refreshCandidates(s);
   assert.equal(second.length, 0, 'same-day refresh must not re-roll');
+});
+
+test('staff cup making is fast enough for the shortest customer patience', () => {
+  const s = C.newGame(905);
+  const maker = { skills: { maker: 3 }, stamina: 100 };
+  const ids = ['boya', 'boba', 'grape', 'strawberry']; // 初始 4 款：从简单茶底到水果奶盖
+  const seconds = ids.map(id => C._debug.makeSeconds(s, { targetCup: C.targetForDrink(id, null) }, maker));
+  // 最短耐心（游戏分钟）换算成真实秒；一杯最多吃掉一半，剩下留给排队和打包。
+  const halfShortestPatience = Data.BALANCE.patience.walkin[0] / C._debug.GMPS / 2;
+  seconds.forEach((sec, i) => {
+    assert.ok(sec <= halfShortestPatience,
+      ids[i] + ' 单杯 ' + sec.toFixed(2) + ' 秒，超过最短耐心一半 ' + halfShortestPatience + ' 秒');
+  });
+  // 也别快到没有制作过程，熟练度和设备升级才有意义。
+  assert.ok(Math.max(...seconds) >= 3, '最复杂的初始饮品应仍能看出制作耗时');
 });
 
 test('waste choice can only be applied once', () => {

@@ -142,7 +142,7 @@
     const mm = m % 60;
     return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   }
-  function pct(v) { return Math.round(num(v, 0) * 100) + '%'; }
+  function pct(v) { return (Math.round(num(v, 0) * 1000) / 10) + '%'; }
   function mult(v) { const n = num(v, 1); return '×' + (Math.round(n * 100) / 100).toFixed(2); }
   function stars(n) {
     const full = clamp(Math.round(num(n, 0)), 0, 5);
@@ -209,17 +209,6 @@
   function eventOf(s) {
     try { const c = core(); return c && c.event ? c.event(s) : null; } catch (e) { return null; }
   }
-  function weatherBiasHtml(w) {
-    const list = (w && Array.isArray(w.tagBias) ? w.tagBias : [])
-      .slice()
-      .sort((a, b) => Math.abs(num(b.mult, 1) - 1) - Math.abs(num(a.mult, 1) - 1))
-      .slice(0, 2);
-    return list.map(b => {
-      const up = num(b.mult, 1) >= 1;
-      return '<span class="setup-weather-bias ' + (up ? 'is-up' : 'is-down') + '">' +
-        esc(tagName(b.tag)) + (up ? ' ↑' : ' ↓') + Math.round(Math.abs(num(b.mult, 1) - 1) * 100) + '%</span>';
-    }).join('');
-  }
   function windHtml(s, f) {
     const w = weatherOf(s);
     const ev = eventOf(s);
@@ -233,7 +222,7 @@
     if (!bias && !ev && !mix.length) return '';
     return '<div class="setup-callout setup-wind">' +
       '<b>今日风向</b>' +
-      (bias ? '<span>' + esc(w.name) + ' · ' + esc(bias) + '</span>' : '') +
+      (bias ? '<span>天气影响：' + esc(bias) + '</span>' : '') +
       (ev ? '<span>事件 · ' + esc(ev.name) + '：' + esc(ev.desc) + '</span>' : '') +
       (mix.length ? '<span>预计多卖：' + esc(mix.join('、')) + '</span>' : '') +
     '</div>';
@@ -448,15 +437,10 @@
   // ---------------------------------------------------------------
   function renderHead(s, f) {
     const clock = s.clock || { minute: 0 };
-    const w = weatherOf(s);
-    const ev = eventOf(s);
-    const weatherName = w ? w.name : '晴';
-    const weatherMult = w ? num(w.demandMult, 1) : 1;
     const openMin = num((data().BALANCE || {}).openMinute, 600);
     const minute = num(clock.minute, 0);
     const remain = Math.max(0, openMin - Math.floor(minute));
     const late = minute >= openMin;
-    const repStars = core().starsForRep ? core().starsForRep(s.rep) : Math.round(num(s.rep, 0) / 20);
     const demandRange = f.demandRange || { low: num(f.expectedOrders, 0), high: num(f.expectedOrders, 0) };
     const walkinRange = f.walkinRange || { low: num(f.walkinOrders, 0), high: num(f.walkinOrders, 0) };
     const deliveryRange = f.deliveryRange || { low: num(f.deliveryOrders, 0), high: num(f.deliveryOrders, 0) };
@@ -467,18 +451,12 @@
     return '<header class="setup-head">' +
       '<div class="setup-head-top">' +
         '<div class="setup-head-title">' +
-          '<p class="eyebrow">DAY ' + esc(s.day) + ' · PREP · 开店准备</p>' +
           '<div class="setup-head-line">' +
-            '<h2>第 ' + esc(s.day) + ' 天</h2>' +
+            '<h2>开门前</h2>' +
             '<button type="button" class="setup-shop-name" data-act="rename-shop" title="给这家店起个名字">' +
               '<span>招牌</span><b>' + esc(s.shopName || '半糖日常') + '</b><i>改</i></button>' +
-            '<span class="setup-weather">' + esc(weatherName) + (weatherMult !== 1 ? ' · 客流 ' + mult(weatherMult) : '') + weatherBiasHtml(w) + '</span>' +
-            (ev ? '<span class="setup-event" title="' + esc(ev.desc) + '">事件 · ' + esc(ev.name) + '</span>' : '') +
           '</div>' +
           '<div class="setup-head-chips">' +
-            '<span class="chip">现金 <b>' + fmtMoney(num(s.cash, 0)) + '</b></span>' +
-            '<span class="chip">时间 <b>' + timeText(minute) + '</b></span>' +
-            '<span class="chip">口碑 <b class="setup-stars">' + stars(repStars) + '</b> ' + Math.round(num(s.rep, 0)) + '</span>' +
             '<span class="chip' + (late ? ' is-warn' : '') + '">' +
               (late
                 ? '已过 ' + timeText(openMin) + '，晚开门客人会少'
@@ -548,12 +526,12 @@
       '<div class="setup-stations">' + stationHTML + '</div>' +
       '<div class="setup-grid-2">' +
         '<section class="setup-card">' +
-          '<header class="setup-card-head"><div><p class="eyebrow">IN PROGRESS</p><h3>进行中的备料</h3></div>' +
+          '<header class="setup-card-head"><div><h3>进行中的备料</h3></div>' +
             '<span class="setup-badge">' + tasks.length + ' 项</span></header>' +
           renderPrepTasks(s) +
         '</section>' +
         '<section class="setup-card">' +
-          '<header class="setup-card-head"><div><p class="eyebrow">STOCK</p><h3>库存与保质</h3></div>' +
+          '<header class="setup-card-head"><div><h3>库存与保质</h3></div>' +
             '<span class="setup-badge">' + batchTotal + ' 份</span></header>' +
           renderStock(s) +
         '</section>' +
@@ -634,17 +612,17 @@
     }
     const c = core();
     const nowMin = num((s.clock || {}).minute, 0);
-    const statusLabel = { brewing: '备料中', perfect: '完美窗口', good: '尚可起锅', late: '已过窗口' };
+    const statusLabel = { brewing: '灶上煮着', perfect: '正合适', good: '有点过了', late: '放久了' };
     return '<div class="setup-task-list">' + tasks.map(t => {
       const progress = num(c && c.prepTaskProgress ? c.prepTaskProgress(s, t) : 0, 0);
       const status = (c && c.prepTaskStatus ? c.prepTaskStatus(s, t) : 'brewing') || 'brewing';
       const hint = status === 'perfect'
-        ? '现在起锅品质最高！'
+        ? '现在起锅，味道最好。'
         : status === 'good'
-          ? '已离开完美窗口，品质会略降'
+          ? '再煮就过了，抓紧起锅。'
           : status === 'late'
-            ? '错过最佳时机，品质会明显下降'
-            : '预计 ' + timeText(num(t.readyAt, 0)) + ' 可起锅';
+            ? '煮过头了，品质会掉一截。'
+            : '预计 ' + timeText(num(t.readyAt, 0)) + ' 能起锅';
       const remain = Math.max(0, num(t.readyAt, 0) - nowMin);
       const winStart = num(t.readyAt, 0) - 4;
       const winEnd = num(t.readyAt, 0) + 4;
@@ -658,7 +636,7 @@
         '<div class="setup-progress"><i style="width:' + progressPct + '%"></i></div>' +
         '<div class="setup-task-meta">' +
           '<span>进度 ' + progressPct + '%</span>' +
-          '<span>完美窗口 ' + timeText(winStart) + '–' + timeText(winEnd) + '</span>' +
+          '<span>起锅时机 ' + timeText(winStart) + '–' + timeText(winEnd) + '</span>' +
           '<span>' + (remain > 0 ? '还需 ' + Math.ceil(remain) + ' 分钟' : '可以起锅了') + '</span>' +
         '</div>' +
         '<div class="setup-task-actions">' +
@@ -718,20 +696,22 @@
       if (d) rows.push({ d: d, entry: entry });
     });
     const inMenu = new Set((s.menu || []).map(m => m.drinkId));
-    allDrinks.forEach(d => { if (d && !inMenu.has(d.id)) rows.push({ d: d, entry: null }); });
+    allDrinks.forEach(d => { if (d && !inMenu.has(d.id) && isDrinkUnlocked(s, d.id)) rows.push({ d: d, entry: null }); });
 
     const brands = [];
     const brandCount = {};
-    allDrinks.forEach(d => {
+    rows.forEach(item => {
+      const d = item.d;
       if (!d || !d.brand) return;
       if (!Object.prototype.hasOwnProperty.call(brandCount, d.brand)) { brandCount[d.brand] = 0; brands.push(d.brand); }
       brandCount[d.brand]++;
     });
 
     const q = menuQuery.trim().toLowerCase();
+    const showBrandBar = rows.length > 6;
     const filtered = rows.filter(item => {
       const d = item.d;
-      if (menuBrand !== 'all' && d.brand !== menuBrand) return false;
+      if (showBrandBar && menuBrand !== 'all' && d.brand !== menuBrand) return false;
       if (!q) return true;
       return String(d.name).toLowerCase().indexOf(q) >= 0 ||
         String(d.brand).toLowerCase().indexOf(q) >= 0 ||
@@ -743,8 +723,7 @@
     const avgPrice = activeMenu.length
       ? activeMenu.reduce((sum, m) => sum + num(m.price, 0), 0) / activeMenu.length
       : 0;
-    const totalMenu = rows.filter(x => x.entry).length;
-    const lockedCount = rows.filter(x => !isDrinkUnlocked(s, x.d.id)).length;
+    const lockedCount = allDrinks.filter(d => d && !isDrinkUnlocked(s, d.id)).length;
 
     const filterHTML = '<div class="setup-filterbar">' +
       '<label class="setup-search">' +
@@ -753,19 +732,19 @@
           ' placeholder="饮品名 / 品牌 / 标签" aria-label="搜索饮品">' +
       '</label>' +
       (menuQuery ? '<button type="button" class="setup-clear" data-act="clear-search">清除</button>' : '') +
-      '<div class="setup-chipbar">' +
-        '<button type="button" class="setup-chip' + (menuBrand === 'all' ? ' is-active' : '') + '" data-act="brand-filter" data-brand="all">' +
-          '全部<em>' + allDrinks.length + '</em></button>' +
-        brands.map(b => '<button type="button" class="setup-chip' + (menuBrand === b ? ' is-active' : '') + '"' +
-          ' data-act="brand-filter" data-brand="' + esc(b) + '">' + esc(b) + '<em>' + brandCount[b] + '</em></button>').join('') +
-      '</div>' +
+      (showBrandBar
+        ? '<div class="setup-chipbar">' +          '<button type="button" class="setup-chip' + (menuBrand === 'all' ? ' is-active' : '') + '" data-act="brand-filter" data-brand="all">' +
+            '全部<em>' + rows.length + '</em></button>' +
+          brands.map(b => '<button type="button" class="setup-chip' + (menuBrand === b ? ' is-active' : '') + '"' +
+            ' data-act="brand-filter" data-brand="' + esc(b) + '">' + esc(b) + '<em>' + brandCount[b] + '</em></button>').join('') +
+          '</div>'
+        : '') +
     '</div>';
 
     const range = f.demandRange || { low: num(f.expectedOrders, 0), high: num(f.expectedOrders, 0) };
     const summary = '<div class="setup-summary">' +
-      '<span>菜单 <b>' + totalMenu + '</b> 款</span>' +
       '<span>在售 <b>' + activeCount + '</b> 款</span>' +
-      '<span>在售均价 <b>' + coin(avgPrice) + '</b></span>' +
+      '<span>均价 <b>' + coin(avgPrice) + '</b></span>' +
       '<span>预计订单 <b>' + num(range.low, 0) + '–' + num(range.high, 0) + '</b> 单</span>' +
       '<span>预计毛利 <b>' + coin(num(f.expectedGross, 0)) + '</b></span>' +
       (num(f.menuBreadth, 1) > 1 ? '<span>菜单加成 <b>+' + Math.round((num(f.menuBreadth, 1) - 1) * 100) + '%</b></span>' : '') +
@@ -797,7 +776,6 @@
     const deliveryMargin = deliveryPrice - num(core().drinkCost ? core().drinkCost(d.id, true) : cost, cost);
     const novelty = core().noveltyDrinks ? core().noveltyDrinks(s) : [];
     const isNew = novelty.indexOf(d.id) >= 0;
-    const attraction = byDrink[d.id] ? num(byDrink[d.id].weight, 0) : null;
     const node = !unlocked ? researchNodeDef(d.unlock) : null;
     const active = !!(entry && entry.active);
     const tags = (d.tags || []).slice(0, 2)
@@ -835,28 +813,26 @@
         (unlocked ? '研发后出现在菜单里' : (node ? '需研发「' + esc(node.name) + '」' : '尚未解锁')) +
       '</span></div>';
     }
-    const heat = attraction == null ? (active ? '—' : '未在售') : attraction >= 1.15 ? '高' : attraction >= .9 ? '中' : '低';
     const meta = '<div class="setup-menu-meta">' +
       '<span>成本 <b>' + coin(cost) + '</b></span>' +
       '<span class="' + (margin < 0 ? 'is-bad' : '') + '">毛利 <b>' + coin(margin) + '</b>（' + marginPct + '%）</span>' +
       '<span class="' + (deliveryMargin < 0 ? 'is-bad' : '') + '">外卖毛利 <b>' + coin(deliveryMargin) + '</b></span>' +
       '<span>建议价 <b>' + coin(num(d.price, 0)) + '</b></span>' +
-      '<span>热度 <b>' + esc(heat) + '</b></span>' +
     '</div>';
     const impact = entry && core().priceImpact ? core().priceImpact(s, d.id) : null;
     const impactHTML = impact
       ? '<div class="setup-menu-impact' + (impact.delta < -.1 ? ' is-drop' : impact.delta > .05 ? ' is-up' : '') + '">' +
           '<span>预计日销 <b>' + esc(impact.cups) + '</b> 杯</span>' +
-          '<span>比建议价 <b>' + (impact.delta >= 0 ? '+' : '') + Math.round(impact.delta * 100) + '%</b></span>' +
+          (Math.abs(impact.delta) >= .03
+            ? '<span>比建议价 <b>' + (impact.delta >= 0 ? '+' : '') + Math.round(impact.delta * 100) + '%</b></span>'
+            : '') +
           '<span>日毛利 <b>≈' + coin(impact.dailyGross) + '</b></span>' +
-          '<span>定价 <b>' + esc(impact.position) + '</b></span>' +
         '</div>'
       : '';
     return '<article class="setup-menu-row' + (unlocked ? '' : ' is-locked') + (active ? '' : ' is-off') + '">' +
       '<span class="setup-menu-cup">' + artCup(d, 34) + '</span>' +
       '<div class="setup-menu-main">' +
-        '<div class="setup-menu-name"><b>' + esc(d.name) + '</b>' +
-          '<span class="setup-brand">' + esc(d.brand) + '</span>' + statusTags + '</div>' +
+        '<div class="setup-menu-name"><b>' + esc(d.name) + '</b>' + statusTags + '</div>' +
         '<div class="setup-menu-recipe">' + esc(recipeText(d.recipe)) + '</div>' +
         meta +
         impactHTML +
@@ -924,14 +900,14 @@
     return '<div class="setup-stack">' +
       '<div class="setup-callout">活动能带来排队，也会压低客单价。今天预计 <b>' + num(f.groupBuyOrders, 0) + '</b> 单活动订单。</div>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">CAMPAIGNS</p><h3>选择活动模板</h3></div>' +
+        '<header class="setup-card-head"><div><h3>门口海报与平台活动</h3></div>' +
           '<span class="setup-badge">' + activeList.length + '/2 进行中</span></header>' +
         channelBar +
         '<div class="setup-promo-grid">' + cards + '</div>' +
         detail +
       '</section>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">RUNNING</p><h3>进行中的活动</h3></div>' +
+        '<header class="setup-card-head"><div><h3>进行中的活动</h3></div>' +
           '<span class="setup-badge">' + activeList.length + '/2</span></header>' +
         activeHTML +
       '</section>' +
@@ -1003,7 +979,7 @@
         '</div>';
       }).join('');
       return '<section class="setup-tree-branch" data-branch="' + esc(branch) + '">' +
-        '<header class="setup-tree-head"><div><p class="eyebrow">RESEARCH</p>' +
+        '<header class="setup-tree-head"><div>' +
           '<h3>' + esc(branchLabels[branch] || branch) + '</h3></div>' +
           '<span class="setup-badge">' + ownedCount + '/' + nodes.length + '</span></header>' +
         '<div class="setup-tree-list">' + rows + '</div>' +
@@ -1013,7 +989,7 @@
     const equipment = list('EQUIPMENT');
     const eff = core().equipmentEffects ? core().equipmentEffects(s) : null;
     const equipmentHTML = '<section class="setup-card">' +
-      '<header class="setup-card-head"><div><p class="eyebrow">EQUIPMENT</p><h3>设备升级</h3></div>' +
+      '<header class="setup-card-head"><div><h3>设备升级</h3></div>' +
         '<span class="setup-badge">7 条产线</span></header>' +
       (eff ? '<p class="setup-effects">' + esc(equipmentSummary(eff)) + '</p>' : '') +
       '<div class="setup-equip-list">' + equipment.map(line => renderEquipmentLine(s, line)).join('') + '</div>' +
@@ -1124,8 +1100,8 @@
           (check.ok ? '' : '<span class="setup-reason">' + esc(check.reason || '') + '</span>');
       }
       return '<article class="setup-card setup-env-card" style="--env-color:' + esc(def.color) + '">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">' + esc(def.id.toUpperCase()) + '</p><h3>' + esc(def.name) + '</h3></div>' +
-          '<span class="setup-badge">Lv ' + lv + ' / 3</span></header>' +
+        '<header class="setup-card-head"><div><h3>' + esc(def.name) + '</h3></div>' +
+          '<span class="setup-badge">等级 ' + lv + ' / 3</span></header>' +
         '<p class="setup-env-desc">' + esc(def.desc) + '</p>' +
         '<div class="setup-env-level"><span class="setup-env-pips">' + pips + '</span><span>' + esc(def.effect) + '</span></div>' +
         '<div class="setup-env-action">' + action + '</div>' +
@@ -1140,7 +1116,7 @@
       '<span>出杯速度 <b>' + pctText(env.staffSpeed - 1) + '</b></span>' +
     '</div>';
     return '<div class="setup-stack">' +
-      '<div class="setup-callout">环境是软实力：座位留客、灯光攒口碑、绿植撑价格、音乐提出杯。<b>' + esc(pctText(env.priceTolerance)) + '</b> 的价格容忍意味着贵一点也不会那么掉销量。</div>' +
+      '<div class="setup-callout">灯暖一点，客人愿意多坐；音乐别太吵，手上的活也顺。四项都升起来，贵一点也有人买。<b>' + esc(pctText(env.priceTolerance)) + '</b> 的价格容忍，说的就是这件事。</div>' +
       summary +
       '<div class="setup-grid-2 setup-env-grid">' + cards + '</div>' +
       '<p class="setup-note">环境等级来自「研发设备 → 店面环境」分支；整体环境设计可把四项各再 +1。</p>' +
@@ -1168,7 +1144,7 @@
         : '<button type="button" class="btn btn-sm' + (check.ok ? ' btn-primary' : '') + '" data-act="relocate" data-id="' + esc(loc.id) + '"' +
             (check.ok ? '' : ' disabled title="' + esc(check.reason || '') + '"') + '>搬到这里 · ' + coin(loc.relocateCost) + '</button>';
       return '<article class="setup-card setup-location-card' + (currentCard ? ' is-current' : '') + '">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">LOCATION</p><h3>' + esc(loc.name) + '</h3></div>' +
+        '<header class="setup-card-head"><div><h3>' + esc(loc.name) + '</h3></div>' +
           '<span class="setup-badge">' + esc(loc.short) + '</span></header>' +
         '<p class="setup-note">' + esc(loc.desc) + '</p>' +
         '<div class="setup-location-stats">' +
@@ -1214,7 +1190,7 @@
       '<div class="setup-callout">当前位置：<b>' + esc(currentName) + '</b>。搬迁会换租金、客流和价格容忍度，不改菜单和员工；分店由一名店长独立经营，日结自动结算。</div>' +
       '<div class="setup-location-grid">' + locationCards + '</div>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">CHAIN</p><h3>连锁分店</h3></div>' +
+        '<header class="setup-card-head"><div><h3>连锁分店</h3></div>' +
           '<span class="setup-badge">' + branches.length + ' / ' + maxBranches + '</span></header>' +
         branchCards +
         (branches.length >= maxBranches ? '<p class="setup-note">分店数量已达上限。</p>' : openCards) +
@@ -1249,7 +1225,7 @@
         ? '<div class="setup-candidates">' + candidates.map((c, index) => renderCandidate(s, c, index)).join('') + '</div>'
         : '<div class="empty-hint">今天还没人上门。</div>';
       candidatesHTML = '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">APPLICANTS</p><h3>今日候选</h3></div>' +
+        '<header class="setup-card-head"><div><h3>今日候选</h3></div>' +
           '<div class="setup-head-actions">' +
             '<span class="setup-note">员工 ' + roster.length + '/' + maxStaff + ' · 日薪合计 ' + fmtMoney(wageSum) +
               (paidRefreshes ? ' · 已付费刷新 ' + paidRefreshes + ' 次' : '') + '</span>' +
@@ -1278,7 +1254,7 @@
     }).join('');
     const tempCard = hiring
       ? '<section class="setup-card setup-temp-card">' +
-          '<header class="setup-card-head"><div><p class="eyebrow">PART-TIME</p><h3>临时兼职</h3></div>' +
+          '<header class="setup-card-head"><div><h3>临时兼职</h3></div>' +
             '<span class="setup-badge">当日有效 · 日结扣薪</span></header>' +
           '<p class="setup-note">不占候选名额，当天到岗、当天离开；熟练度低于正式员工，岗位满员时会先待命。</p>' +
           '<div class="setup-temp-grid">' + tempRoles + '</div>' +
@@ -1301,12 +1277,12 @@
       tempCard +
       candidatesHTML +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">ROSTER</p><h3>花名册</h3></div>' +
+        '<header class="setup-card-head"><div><h3>花名册</h3></div>' +
           '<span class="setup-badge">' + roster.length + '/' + maxStaff + ' · 日薪 ' + fmtMoney(wageSum) + '</span></header>' +
         rosterHTML +
       '</section>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">STATIONS</p><h3>工位容量</h3></div>' +
+        '<header class="setup-card-head"><div><h3>工位容量</h3></div>' +
           '<span class="setup-note">工位满了就排不进去。</span></header>' +
         '<div class="setup-cap-grid">' + caps + '</div>' +
       '</section>' +
@@ -1463,7 +1439,7 @@
     return '<div class="setup-stack">' +
       '<div class="setup-callout">银行看流水，也看负债。借来的钱能救急，到期要还。</div>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">BANK</p><h3>资金与授信</h3></div>' +
+        '<header class="setup-card-head"><div><h3>资金与授信</h3></div>' +
           '<span class="setup-badge">' + (loans.length ? loans.length + ' 笔在贷' : '无贷款') + '</span></header>' +
         '<div class="setup-bank-stats">' +
           '<div class="setup-stat"><span>现金</span><b>' + coin(num(s.cash, 0)) + '</b></div>' +
@@ -1473,11 +1449,11 @@
         '</div>' +
       '</section>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">CURRENT LOANS</p><h3>未还贷款</h3></div></header>' +
+        '<header class="setup-card-head"><div><h3>未还贷款</h3></div></header>' +
         '<div class="setup-loan-list">' + loanRows + '</div>' +
       '</section>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">LOAN OFFERS</p><h3>可借产品</h3></div>' +
+        '<header class="setup-card-head"><div><h3>可借产品</h3></div>' +
           '<span class="hint">到期日结算时自动扣款；不足则逾期计罚</span></header>' +
         '<div class="setup-loan-offers">' + offerRows + '</div>' +
       '</section>' +
@@ -1547,7 +1523,7 @@
       '<div class="setup-callout">平台能多卖几杯，也会抽成。评分低了，单子就少。</div>' +
       '<div class="setup-platforms">' + cards + '</div>' +
       '<section class="setup-card">' +
-        '<header class="setup-card-head"><div><p class="eyebrow">DELIVERY MENU</p><h3>外卖菜单价</h3></div>' +
+        '<header class="setup-card-head"><div><h3>外卖菜单价</h3></div>' +
           '<span class="setup-badge">' + activeMenu.length + ' 款在售</span></header>' +
         '<p class="setup-note">外卖按外卖价结算。平台骑手每单另收 ' + coin(num(cfg.platformRiderFee, 3)) + '；自营骑手不按单收费，但要有排到「外送岗」的店员，没人时自动改平台骑手。' +
         '</p>' +

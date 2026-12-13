@@ -218,7 +218,7 @@ targetCup = { size, sugar, ice, milk, foam, fruit, toppings:[], syrup, extraTopp
   - 位置：`baseWalkIns` 乘 `location.demandMult`；`conversion` 的价格容忍加 `location.priceTolerance`；日结房租使用 `locationRent`。
   - 分店：`cups = round((45 + 30*demandMult) * menuFactor * managerFactor * repFactor)`，`menuFactor = 1 + min(.25, max(0, menuCount-4)*.03)`，`managerFactor = .8 + 管理熟练度*.06`，`repFactor = .8 + 口碑/100*.2`；收入 = 杯数 × 开盘均价；成本 = 收入×32% + 店员×160 + 店长日薪 + 分店租金；分店净利在日结进入现金与 `summary.branchProfit`。
   - 菜单/日结展示：`foodCost(drinkId)`（配方成本）、`drinkCost(drinkId, delivery?)`（再加外卖包装）、`priceImpact`（价格→预计销量/日毛利）、`forecast.expectedGross`（按点单权重分摊的预计毛利）。
-- 员工制作：`cupWorkload = 1.1 + 茶1.5 + 奶1.0 + 奶盖2.0 + 水果2.6 + 小料*1.0 + 糖浆0.7 + 大杯0.5`；`makeSeconds = cupWorkload*1.35 / (0.55 + makerSkill*.09) / 封口机速度 / 环境Music / 疲劳系数`（体力<40 ×1.15，<20 ×1.3）。
+- 员工制作：`cupWorkload = 1.1 + 茶1.5 + 奶1.0 + 奶盖2.0 + 水果2.6 + 小料*1.0 + 糖浆0.7 + 大杯0.5`；`makeSeconds = max(BALANCE.staff.makeMinSeconds, cupWorkload * BALANCE.staff.makeWorkloadSeconds / (0.55 + makerSkill*.09) / 封口机速度 / 环境Music / 疲劳系数)`（体力<40 ×1.15，<20 ×1.3）；默认系数 0.6、下限 1.2 秒，3 级制茶师约 3–6 秒一杯。
 - 员工体力：每杯按 `1.1 + cupWorkload*.12` 扣，上班每秒 −.055，待命每秒 +.6，休息每秒 +5；体力 ≤8 自动休息，回到 45 回岗。出错率 `clamp(.2 - accuracy*.035 - 封口机*.05 - 店长errorCut + 疲劳(体力<40 +.015 / <20 +.03), .01, .20)`。
 - 外卖：平台抽成 15/18%，平台骑手 3 元/单，自聘骑手日薪；超时评分 −0.2/单，错误 −0.3；平台评分 1–5，影响次日订单；店长在岗时每次成功配送向 5 分恢复更多。
 - 打烊：`wasteOptions(state).recycle.cost = round((8 + ceil(servings*.4)) * (1 - 店长wasteDiscount))`；`payWages` 实付 = 原工资 × (1 - 店长wageDiscount)。
