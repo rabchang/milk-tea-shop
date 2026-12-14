@@ -291,6 +291,7 @@
     if (!a || typeof a.cup !== 'function') return '';
     return a.cup(order.cup || order.targetCup, size || 48);
   }
+  // 卡上只留「当前步骤」一个词（P-02）：完整流水线在顶部 .svc-line 和手工台里。
   function stageFlowHtml(order) {
     if (!order) return '';
     const steps = order.type === 'delivery'
@@ -302,9 +303,8 @@
     else if (order.status === 'delivering') index = 3;
     else if (order.status === 'done') index = steps.length - 1;
     else if (order.status === 'lost') index = -1;
-    return '<div class="svc-flow' + (order.status === 'lost' ? ' is-lost' : '') + '">' +
-      steps.map((step, i) => '<span class="' + (i < index ? 'is-done' : i === index ? 'is-now' : '') + '">' + esc(step) + '</span>').join('<i>→</i>') +
-    '</div>';
+    if (index < 0) return '';
+    return '<div class="svc-flow"><span class="is-now">' + esc(steps[index]) + '</span></div>';
   }
   function pipelineStripHtml(state) {
     const tasks = (state.prepTasks || []).length;
@@ -578,6 +578,12 @@
     else visible = GROUP_DEFS.filter(function (d) { return groups[d.id].length > 0; });
 
     let body = '';
+    // 最紧急的那一张用主色 CTA：排队组已按「加急优先、剩余耐心升序」排好，取第一张能亲手做的。
+    let nextId = null;
+    const queuedList = groups.queued || [];
+    for (let i = 0; i < queuedList.length; i++) {
+      if (manualEligible(queuedList[i])) { nextId = queuedList[i].id; break; }
+    }
     if (!ordersOf(state).length) {
       body = '<div class="empty-hint">还没来客人。</div>';
     } else if (!visible.length) {
@@ -592,7 +598,7 @@
           '<div class="svc-group-head"><span class="svc-group-title">' + esc(def.label) + ' <b>' + list.length + '</b></span>' +
           (def.id === 'done' ? '<span class="hint">最近完成的订单</span>' : '') + '</div>' +
           (list.length
-            ? '<div class="svc-orders">' + shown.map(function (o) { return orderCardHtml(state, o); }).join('') + '</div>' +
+            ? '<div class="svc-orders">' + shown.map(function (o) { return orderCardHtml(state, o, o.id === nextId); }).join('') + '</div>' +
               (rest > 0 ? '<p class="svc-more">还有 ' + rest + ' 单未显示</p>' : '')
             : '<div class="empty-hint">暂无' + esc(def.label) + '订单。</div>') +
         '</div>';
@@ -634,7 +640,7 @@
     }
     return '';
   }
-  function orderCardHtml(state, order) {
+  function orderCardHtml(state, order, isNext) {
     const minute = state.clock ? state.clock.minute : 0;
     const drink = drinkName(order.drinkId);
     const customer = order.customer || {};
@@ -658,7 +664,7 @@
 
     let foot = '';
     if (manualEligible(order)) {
-      foot = '<button class="btn btn-sm btn-primary svc-make-btn" type="button" data-act="order" data-order-id="' + esc(order.id) + '" data-focus="order-' + esc(order.id) + '">亲手制作</button>';
+      foot = '<button class="btn btn-sm svc-make-btn" type="button" data-act="order" data-order-id="' + esc(order.id) + '" data-focus="order-' + esc(order.id) + '">亲手制作</button>';
     } else if (order.status === 'queued' || order.status === 'making') {
       foot = progressHtml(state, order) || '<span class="svc-running">等待员工接单</span>';
     } else if (order.status === 'packing' || order.status === 'delivering') {
@@ -685,7 +691,8 @@
     const timer = order.type === 'walkin'
       ? '<div class="svc-timer-row">' + patienceBarHtml(order) + '</div>'
       : '<div class="svc-timer-row">' + deadlineHtml(state, order) + '</div>';
-    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + (customer.vip ? ' is-vip' : '') + (order.priority ? ' is-priority' : '') + '">' +
+    return '<article class="ticket svc-order' + (order.status === 'lost' ? ' is-lost' : '') + (customer.vip ? ' is-vip' : '') + (order.priority ? ' is-priority' : '') +
+      (ui.selectedOrderId === order.id ? ' is-selected' : '') + (isNext ? ' is-next' : '') + '">' +
       '<div class="ticket-top">' +
         '<div class="svc-order-cup">' + orderCupSvg(order, 52) + '</div>' +
         '<div class="svc-order-main">' +

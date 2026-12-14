@@ -155,10 +155,12 @@
 }
 .svc-order {
   min-width: 0;
-  padding: 8px 10px 9px 14px;
+  padding: 9px 10px 10px;
   box-shadow: var(--sh-2);
   transition: border-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
 }
+/* 订单卡左侧的芥末黄/莓红条纹是 v1 小票的遗留装饰，不带信息，去掉 */
+.svc-order::before { content: none; }
 .svc-order.is-lost { opacity: .72; filter: grayscale(.35); }
 .svc-order-main { min-width: 0; }
 .svc-order .ticket-name h2 { font-size: var(--fs-md); }
@@ -175,7 +177,7 @@
 .svc-order-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 4px;
   margin: 5px 0 0;
 }
 .svc-badge {
@@ -230,14 +232,17 @@
   border-radius: var(--r-1);
   white-space: nowrap;
 }
+/* 配方行是最需要看清的信息：两行截断，不再被 ellipsis 砍掉后半句 */
 .svc-order-recipe {
   margin-top: 5px;
   font-size:var(--fs-micro);
   min-height: 0;
   color: var(--ink-3);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 .svc-order-foot {
   display: flex;
@@ -247,9 +252,18 @@
   margin-top: 6px;
   min-width: 0;
 }
-.svc-make-btn { min-height: 28px !important; padding: 0 11px !important; font-size:var(--fs-micro) !important; border-radius: var(--r-2) !important; }
+/* 「亲手制作」降为次要按钮（纸白 + 墨线），只有当前选中 / 最紧急的那一张用主色 */
+.svc-order-foot .btn.svc-make-btn {
+  min-height: 32px; padding: 0 11px; font-size: var(--fs-micro); border-radius: var(--r-2);
+  background: var(--paper); box-shadow: var(--sh-1);
+}
+.svc-order.is-selected, .svc-order.is-next { border-color: var(--mango); box-shadow: var(--sh-3); }
+.svc-order.is-selected .svc-order-foot .btn.svc-make-btn,
+.svc-order.is-next .svc-order-foot .btn.svc-make-btn { background: var(--mango); box-shadow: var(--sh-2); }
 .svc-order-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
-.svc-pin-btn, .svc-danger { min-height: 26px !important; padding: 0 8px !important; font-size:var(--fs-micro) !important; border-radius: var(--r-1) !important; }
+.svc-order-actions .btn.svc-pin-btn, .svc-order-actions .btn.svc-danger {
+  min-height: 30px; padding: 0 8px; font-size: var(--fs-micro); border-radius: var(--r-1);
+}
 .svc-danger { border-color: var(--bad-line); color: var(--bad); }
 .svc-pin-btn { border-color: var(--line-2); }
 .svc-running {
@@ -667,14 +681,15 @@
 .svc-order-cup svg { width: 46px; height: auto; display: block; }
 .svc-order.is-vip { border-color: var(--mango); background: var(--accent-soft); }
 .svc-order.is-vip .svc-order-cup { border-color: var(--mango); background: var(--accent-soft); }
+/* 卡上的流水线条：收窄到一行放得下 5 步（完整流水线在顶部 .svc-line 和手工台里） */
 .svc-flow {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 3px;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 2px;
   font-size:var(--fs-micro); color: var(--ink-3); font-weight: var(--fw-bold); letter-spacing: var(--ls-none);
 }
-.svc-flow span { padding: 2px 4px; border-radius: var(--r-1); }
+.svc-flow span { padding: 2px 2px; border-radius: var(--r-1); white-space: nowrap; }
 .svc-flow span.is-done { color: var(--good); background: var(--good-bg); }
 .svc-flow span.is-now { color: var(--ink); background: var(--mango); }
-.svc-flow i { font-style: normal; color: var(--line-2); }
+.svc-flow i { font-style: normal; color: var(--line-2); font-size: 9px; }
 .svc-flow.is-lost { opacity: .55; }
 
 .svc-line { border: var(--bw-2) solid var(--ink); border-radius: var(--r-3); background: var(--surface-2); padding: 7px 9px; }
@@ -828,7 +843,7 @@
   .svc-chips .chip { font-size:var(--fs-micro); padding: 2px 6px; }
   .svc-tab { min-height: 24px; padding: 0 8px; font-size:var(--fs-micro); }
   .cls-stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .svc-order { padding: 7px 8px 8px 13px; }
+  .svc-order { padding: 8px 9px 9px; }
   .svc-ticket { padding: 8px 9px; }
   .svc-avg b { font-size: var(--fs-xl); }
   .cls-avg b { font-size: var(--fs-xl); }
