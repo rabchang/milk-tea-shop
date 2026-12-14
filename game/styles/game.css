@@ -10,7 +10,7 @@
 .hud-phase {
   display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px;
   border: var(--bw-2) solid var(--ink); border-radius: var(--r-pill); background: var(--surface-3);
-  font-size:10.5px; font-weight: 900; letter-spacing: var(--ls-mid); white-space: nowrap;
+  font-size:var(--fs-micro); font-weight: 900; letter-spacing: var(--ls-mid); white-space: nowrap;
 }
 #btn-continue:not([hidden]) { background: var(--good-bg); }
 
@@ -40,10 +40,10 @@
 /* Empty-state helper used by setup/service modules. */
 .empty-hint {
   border: var(--bw-1) dashed var(--line-2); border-radius: var(--r-3); padding: 12px 14px;
-  text-align: center; color: var(--ink-3); font-size:10.5px; line-height: 1.65;
+  text-align: center; color: var(--ink-3); font-size:var(--fs-micro); line-height: 1.65;
   background: var(--surface-2); font-weight: 600;
 }
-.mini-label { font-size:10.5px; font-weight: 900; letter-spacing: var(--ls-mid); color: var(--ink-3); }
+.mini-label { font-size:var(--fs-micro); font-weight: 900; letter-spacing: var(--ls-mid); color: var(--ink-3); }
 .ui-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .ui-spread { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .ui-scroll-x { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
@@ -58,7 +58,7 @@
 }
 @media (max-width: 760px) {
   .hud-phase { display: none; }
-  .hud-time { font-size: 14px; }
+  .hud-time { font-size: var(--fs-md); }
   .stage-card { height: 270px; }
   .work-body { padding: 10px 11px 12px; }
 }
@@ -87,8 +87,8 @@
 .scene-guest { display:flex; flex-direction:column; align-items:center; gap:1px; width:58px; padding:3px 3px 4px; border:var(--bw-2) solid var(--ink); border-radius:var(--r-3); background:rgba(255,253,248,.92); box-shadow:var(--sh-2); animation:sceneGuestIn .35s var(--ease-out); }
 .scene-guest-avatar { display:block; width:30px; height:30px; border-radius:var(--r-2); overflow:hidden; background:var(--paper); }
 .scene-guest-avatar svg { width:100%; height:100%; display:block; }
-.scene-guest b { font-size:10.5px; line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.scene-guest em { font-style:normal; font-size:10.5px; color:var(--bad); font-weight:800; }
+.scene-guest b { font-size:var(--fs-micro); line-height:1.1; max-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.scene-guest em { font-style:normal; font-size:var(--fs-micro); color:var(--bad); font-weight:800; }
 .scene-guest.is-vip { border-color:var(--mango); box-shadow:2px 2px 0 var(--mango); }
 /* 耐心条：节点不重建，只改宽度/类名，transition 才播得起来。 */
 .scene-guest-bar { display:block; width:38px; height:4px; margin-top:2px; border-radius:var(--r-pill); background:var(--track); overflow:hidden; }
@@ -99,7 +99,7 @@
 .scene-guest.is-leaving { animation:sceneGuestLeave .55s var(--ease-in-out) forwards; pointer-events:none; }
 .scene-guest-more {
   align-self:flex-end; margin-left:2px; padding:3px 8px; border:var(--bw-1) dashed var(--ink); border-radius:var(--r-pill);
-  background:rgba(255,253,248,.92); font-size:10.5px; font-weight:800; color:var(--ink-2); white-space:nowrap;
+  background:rgba(255,253,248,.92); font-size:var(--fs-micro); font-weight:800; color:var(--ink-2); white-space:nowrap;
 }
 .scene-guest-more[hidden] { display:none; }
 @keyframes sceneGuestIn { from { transform:translateY(8px); opacity:0; } to { transform:translateY(0); opacity:1; } }
@@ -110,7 +110,7 @@
 }
 
 .scene-crew { position:absolute; right:3%; bottom:40%; display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
-.scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:var(--bw-2) solid var(--ink); border-radius:var(--r-pill); background:rgba(255,253,248,.9); font-size:10.5px; font-weight:800; color:var(--ink-2); }
+.scene-crew-chip { display:flex; align-items:center; gap:5px; padding:2px 7px; border:var(--bw-2) solid var(--ink); border-radius:var(--r-pill); background:rgba(255,253,248,.9); font-size:var(--fs-micro); font-weight:800; color:var(--ink-2); }
 .scene-crew-dot { width:6px; height:6px; border-radius:var(--r-pill); background:var(--mint); }
 .scene-crew-role { white-space:nowrap; }
 .scene-crew-state { white-space:nowrap; color:var(--ink-3); font-weight:700; }
@@ -134,7 +134,7 @@
 }
 
 .scene-deco-row { position:absolute; left:14px; bottom:56px; display:flex; gap:4px; flex-wrap:wrap; max-width:60%; }
-.scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:var(--r-1); border:var(--bw-2) solid var(--ink); font-size:10.5px; font-weight:900; background:var(--paper); box-shadow:var(--sh-1); }
+.scene-deco { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:var(--r-1); border:var(--bw-2) solid var(--ink); font-size:var(--fs-micro); font-weight:900; background:var(--paper); box-shadow:var(--sh-1); }
 .scene-deco.is-plant { background:var(--good-bg); }
 .scene-deco.is-lamp { background:var(--accent-soft); }
 .scene-deco.is-seat { background:var(--warn-bg); }
@@ -186,7 +186,7 @@
   .scene-guest-avatar { width:24px; height:24px; }
   .scene-crew { display:none; }
   .scene-deco-row { left:9px; bottom:44px; }
-  .serve-float { font-size:11px; padding:3px 8px; }
+  .serve-float { font-size:var(--fs-xs); padding:3px 8px; }
   /* 舞台只有 260px 高：窄屏再压一档，最多 1 条备注 + 2 条飘字 */
   #stage-notes .stage-note:nth-last-child(n+2) { display:none; }
   .serve-float:nth-last-child(n+3) { display:none; }
