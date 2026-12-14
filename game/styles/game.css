@@ -23,8 +23,9 @@
 #settle-root { width: 100%; max-width: 1180px; margin: 0 auto; }
 
 /* The prototype world is a two-column stage + work card. Keep it but make
-   the work card behave as a full-height app panel for all three phases. */
-.world-grid { grid-template-columns: minmax(0, .88fr) minmax(560px, 1.12fr); }
+   the work card behave as a full-height app panel for all three phases.
+   两栏比例全站只有这一条声明（+ ≤1080 的单栏），其余文件不再写 .world-grid。 */
+.world-grid { grid-template-columns: minmax(0, .88fr) minmax(560px, 1.12fr); gap: 18px; }
 .work-card { height: var(--world-h); }
 .work-body { padding: 12px 16px 16px; }
 
@@ -49,18 +50,25 @@
 .ui-scroll-x { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 
 @media (max-width: 1080px) {
-  .world-grid { grid-template-columns: 1fr; height: auto; }
+  .world-grid { grid-template-columns: 1fr; height: auto; gap: 12px; }
   .work-card { height: auto; min-height: 0; }
   .work-body { overflow: visible; }
   #setup-root, #service-root, #closing-root { min-height: 0; }
-  .world-grid { gap: 12px; }
-  .stage-card { height: 330px; }
 }
 @media (max-width: 760px) {
   .hud-phase { display: none; }
   .hud-time { font-size: var(--fs-md); }
-  .stage-card { height: 270px; }
   .work-body { padding: 10px 11px 12px; }
+  /* 店景实时层：窄屏收窄排队客人、隐藏店员 chip */
+  .scene-guests { left:2%; top:46px; gap:4px; }
+  .scene-guest { width:46px; padding:2px; }
+  .scene-guest-avatar { width:24px; height:24px; }
+  .scene-crew { display:none; }
+  .scene-deco-row { left:9px; bottom:44px; }
+  .serve-float { font-size:var(--fs-xs); padding:3px 8px; }
+  /* 舞台只有 260px 高：窄屏再压一档，最多 1 条备注 + 2 条飘字 */
+  #stage-notes .stage-note:nth-last-child(n+2) { display:none; }
+  .serve-float:nth-last-child(n+3) { display:none; }
 }
 
 /* ---------- 左侧店景实时层 ---------- */
@@ -178,16 +186,4 @@
   14% { opacity:1; transform:translateY(0) scale(1); }
   74% { opacity:1; transform:translateY(-8px) scale(1); }
   100% { opacity:0; transform:translateY(-16px) scale(1); }
-}
-
-@media (max-width: 720px) {
-  .scene-guests { left:2%; top:46px; gap:4px; }
-  .scene-guest { width:46px; padding:2px; }
-  .scene-guest-avatar { width:24px; height:24px; }
-  .scene-crew { display:none; }
-  .scene-deco-row { left:9px; bottom:44px; }
-  .serve-float { font-size:var(--fs-xs); padding:3px 8px; }
-  /* 舞台只有 260px 高：窄屏再压一档，最多 1 条备注 + 2 条飘字 */
-  #stage-notes .stage-note:nth-last-child(n+2) { display:none; }
-  .serve-float:nth-last-child(n+3) { display:none; }
 }

@@ -660,10 +660,8 @@
 .cls-settle .settle-actions { margin-top: 2px; }
 .settle-side .settle-grade { grid-column: auto; }
 
-/* 日结左栏小票吸顶：滚到下半屏时左边不留整片空白（P-11） */
-@media (min-width: 1081px) {
-  .settle-wrap .receipt-card { position: sticky; top: 56px; }
-}
+/* 日结左栏小票吸顶：滚到下半屏时左边不留整片空白（P-11）；单栏（≤1080）时不需要 */
+.settle-wrap .receipt-card { position: sticky; top: 56px; }
 
 /* 结局：.ending-wrap / .cert 等来自 styles.css，这里只补宽度与换行 */
 .ending-wrap { width: 100%; min-width: 0; }
@@ -799,6 +797,7 @@
    ========================================================= */
 @media (max-width: 1080px) {
   .svc-top { position: static; }
+  .settle-wrap .receipt-card { position: static; }
 }
 
 @media (max-width: 760px) {
@@ -838,7 +837,7 @@
   .svc-checklist .check-row > .check-target { font-size:var(--fs-micro); }
 }
 
-@media (max-width: 430px) {
+@media (max-width: 620px) {
   .svc-chips { gap: 4px; }
   .svc-chips .chip { font-size:var(--fs-micro); padding: 2px 6px; }
   .svc-tab { min-height: 24px; padding: 0 8px; font-size:var(--fs-micro); }

@@ -69,7 +69,7 @@
 .setup-tab:hover { border-color: var(--ink); background: var(--accent-soft); }
 .setup-tab.is-active { background: var(--ink); border-color: var(--ink); color: var(--cream); }
 .setup-tab-badge {
-  min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--r-pill);
+  min-width: 15px; height: 15px; padding: 0 3px; border-radius: var(--r-pill);
   display: inline-grid; place-items: center; background: var(--mango); color: var(--ink);
   font-size:var(--fs-micro); font-weight: 900; font-style: normal; line-height: 1;
 }
@@ -683,7 +683,7 @@
 .setup-loan-row .is-warn { background: var(--bad-bg); border: var(--bw-1) solid var(--bad-line); border-radius: var(--r-1); padding: 1px 4px; font-size:var(--fs-micro); }
 
 /* ---------------- 响应式 ---------------- */
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .setup-grid-2 { grid-template-columns: minmax(0, 1fr); }
   .setup-head-top { grid-template-columns: minmax(0, 1fr); }
   .setup-head-actions { flex-direction: row; align-items: stretch; flex-wrap: wrap; }
@@ -726,8 +726,7 @@
   .setup-equip { align-items: flex-start; }
   .setup-equip-action { margin-left: auto; }
   .setup-head-chips .chip { font-size:var(--fs-micro); }
-}
-@media (max-width: 400px) {
+  /* 390 再压一档（原 ≤400 的规则并入这里） */
   .setup-tabs { gap: 4px; }
   .setup-tab { padding: 0 7px; font-size:var(--fs-micro); gap: 3px; }
   .setup-tab-badge { min-width: 14px; height: 14px; font-size:var(--fs-micro); }
@@ -782,7 +781,7 @@
 .setup-open-branch-head b { font-size:var(--fs-micro); }
 .setup-open-branch-head span { font-size:var(--fs-micro); color: var(--ink-3); font-weight: 700; }
 .setup-open-branch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; }
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .setup-location-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
