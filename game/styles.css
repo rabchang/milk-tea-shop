@@ -676,7 +676,9 @@ b,strong,.stat-v,.price,.count,[class*="-price"],[class*="-num"]{font-variant-nu
   .demo-bar{padding:5px 11px;gap:9px}
   .demo-note{display:none}
   .demo-tag{font-size:var(--fs-micro)}
-  .hud{width:calc(100% - 24px);margin-top:10px;padding:10px 11px;gap:9px;border-radius:var(--r-4)}
+  /* HUD 吸顶后，scrollIntoView / 聚焦滚动要给流程条 + HUD 让出位置，别把内容顶到吸顶栏底下 */
+  html{scroll-padding-top:160px}
+  .hud{width:calc(100% - 24px);margin-top:10px;padding:10px 11px;gap:9px;border-radius:var(--r-4);position:sticky;top:38px;z-index:19}
   .hud-divider{display:none}
   .brand{order:1}
   .brand-mark{width:38px;height:38px;border-radius:var(--r-3);font-size:var(--fs-xl)}
@@ -1191,4 +1193,17 @@ b,strong,.stat-v,.price,.count,[class*="-price"],[class*="-num"]{font-variant-nu
   .waste-options{grid-template-columns:1fr}
   .settle-stats{grid-template-columns:1fr 1fr}
   .settle-actions .btn{min-height:40px;font-size:var(--fs-xs)}
+  /* 触控尺寸：可点元素统一抬到 36–40px */
+  .flow-restart{min-height:36px}
+  .speed-btn{min-height:36px}
+  .icon-btn{width:36px;height:36px}
+  .opt-btn{min-height:36px}
+  /* HUD 压成两行：品牌 + 天数 + 暂停/帮助 / 现金 + 口碑 + 时间 + 倍速 */
+  .hud{gap:6px 8px;padding:8px 10px}
+  .hud-actions{display:contents}
+  .brand{order:1}
+  .day-chip{order:2;margin-left:auto}
+  .hud-actions .icon-btn{order:3}
+  .hud-stats{order:4;flex:1 1 auto;width:auto;margin-left:0;justify-content:space-between;gap:6px;padding-top:0;border-top:0}
+  .speed-control{order:5;flex:0 0 auto}
 }

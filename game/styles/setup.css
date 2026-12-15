@@ -737,6 +737,19 @@
   .setup-step { width: 24px; height: 24px; font-size: var(--fs-xs); }
   .setup-menu-meta { gap: 1px 7px; font-size:var(--fs-micro); }
   .setup-task-actions .btn { min-height: 30px; }
+  /* 触控尺寸：可点元素统一抬到 36–40px */
+  .setup-step { width: 40px; height: 40px; }
+  .setup-tab { min-height: 40px; }
+  .setup-chip { min-height: 40px; }
+  .setup-skill { min-height: 36px; }
+  .setup-shell .btn.btn-sm { min-height: 36px; }
+  .setup-shop-name { min-height: 36px; }
+  .setup-retire-link { min-height: 36px; }
+  .setup-search input { height: 36px; }
+  .cls-trend-range { min-height: 36px; }
+  /* 层级徽章在窄屏挪到左上角，别压住右上角的价格 / 「已研发」 */
+  .setup-tree-depth { left: 2px; right: auto; }
+  .setup-tree .setup-node-head { padding-right: 0; padding-left: 24px; }
 }
 
 /* ---------- 店面环境 ---------- */

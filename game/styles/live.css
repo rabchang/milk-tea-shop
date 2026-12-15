@@ -696,7 +696,7 @@
 .svc-line-head .hint { font-size:var(--fs-micro); color: var(--ink-3); }
 .svc-line-track { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; padding-bottom: 1px; }
 .svc-line-node {
-  flex: 1 1 0; min-width: 88px; display: flex; align-items: center; gap: 5px;
+  flex: 1 1 0; min-width: 72px; display: flex; align-items: center; gap: 5px;
   border: var(--bw-1) solid var(--line-2); border-radius: var(--r-2); background: var(--paper); color: var(--ink);
   padding: 4px 5px; text-align: left; cursor: pointer;
   transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
@@ -825,7 +825,6 @@
   .svc-order .ticket-top { align-items: flex-start; }
   .svc-flow { font-size:var(--fs-micro); }
   .svc-line-track { align-items: stretch; }
-  .svc-line-node { min-width: 86px; }
   .svc-line-head .hint { display: none; }
   .svc-seq-step { flex-basis: 92px; }
   .svc-prep-mask { padding: 0; align-items: flex-end; }
@@ -840,7 +839,7 @@
 @media (max-width: 620px) {
   .svc-chips { gap: 4px; }
   .svc-chips .chip { font-size:var(--fs-micro); padding: 2px 6px; }
-  .svc-tab { min-height: 24px; padding: 0 8px; font-size:var(--fs-micro); }
+  .svc-tab { padding: 0 8px; font-size:var(--fs-micro); }
   .cls-stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .svc-order { padding: 8px 9px 9px; }
   .svc-ticket { padding: 8px 9px; }
@@ -853,6 +852,22 @@
   .ending-wrap .cert-main { gap: 10px; }
   .ending-wrap .cert-copy h1 { font-size: var(--fs-xl); }
   .ending-wrap .cert-story { font-size:var(--fs-micro); }
+  /* 触控尺寸：可点元素统一抬到 36–40px */
+  .svc-station-chip { min-height: 40px; }
+  .svc-tab { min-height: 40px; }
+  .svc-order-foot .btn.svc-make-btn { min-height: 40px; }
+  .svc-order-actions .btn.svc-pin-btn, .svc-order-actions .btn.svc-danger { min-height: 40px; }
+  .svc-top-actions .btn { min-height: 36px; }
+  .svc-mini-step { width: 36px; height: 36px; }
+  .svc-manual .btn.btn-sm { min-height: 36px; }
+  .svc-seq-arrows button { width: 28px; height: 36px; }
+  /* 制作顺序：390 下 5 步（编号 + 文字 + 箭头）排不进一行，改成两行，不横向裁切 */
+  .svc-seq-steps { flex-wrap: wrap; }
+  .svc-seq-step { flex: 1 1 86px; }
+  /* 流水线：390 下 4 个节点放不下图标 + 不换行的文字，藏掉图标、让文字换行 */
+  .svc-line-icon { display: none; }
+  .svc-line-node { min-width: 0; padding: 4px 5px; }
+  .svc-line-copy b, .svc-line-copy em { white-space: normal; }
 }
 
 /* ---------- 口碑细项 ---------- */

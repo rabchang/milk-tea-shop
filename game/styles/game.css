@@ -59,12 +59,6 @@
   .hud-phase { display: none; }
   .hud-time { font-size: var(--fs-md); }
   .work-body { padding: 10px 11px 12px; }
-  /* 店景实时层：窄屏收窄排队客人、隐藏店员 chip */
-  .scene-guests { left:2%; top:46px; gap:4px; }
-  .scene-guest { width:46px; padding:2px; }
-  .scene-guest-avatar { width:24px; height:24px; }
-  .scene-crew { display:none; }
-  .scene-deco-row { left:9px; bottom:44px; }
   .serve-float { font-size:var(--fs-xs); padding:3px 8px; }
   /* 舞台只有 260px 高：窄屏再压一档，最多 1 条备注 + 2 条飘字 */
   #stage-notes .stage-note:nth-last-child(n+2) { display:none; }
@@ -186,4 +180,15 @@
   14% { opacity:1; transform:translateY(0) scale(1); }
   74% { opacity:1; transform:translateY(-8px) scale(1); }
   100% { opacity:0; transform:translateY(-16px) scale(1); }
+}
+
+/* 窄屏店景实时层：收窄排队客人、隐藏店员 chip、装饰行往里收。
+   必须放在基础规则之后——这些选择器在前半段有同优先级的默认值，
+   写在前面会被后面的基础规则盖掉。 */
+@media (max-width: 760px) {
+  .scene-guests { left:2%; top:46px; gap:4px; }
+  .scene-guest { width:46px; padding:2px; }
+  .scene-guest-avatar { width:24px; height:24px; }
+  .scene-crew { display:none; }
+  .scene-deco-row { left:9px; bottom:44px; }
 }
