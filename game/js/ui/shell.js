@@ -21,9 +21,22 @@
     initScene();
   }
 
+  // 金额口径（全站唯一实现）：小于 ¥100 的小额保留一位小数 —— 单价、配方成本、
+  // 平台费这类要看清零头；¥100 及以上取整并加千分位 —— 现金、日结、工资这类大额。
+  // setup / service / closing 里的兜底分支与这里保持同一套规则。
+  const MONEY_SMALL = 100;
   function fmtMoney(n) {
-    const sign = n < 0 ? '−' : '';
-    return sign + '¥' + Math.abs(Math.round(n)).toLocaleString('zh-CN');
+    const v = Number(n) || 0;
+    const abs = Math.abs(v);
+    if (abs < MONEY_SMALL) {
+      const r = Math.round(abs * 10) / 10;
+      const sign = v < 0 && r > 0 ? '−' : '';
+      if (r >= MONEY_SMALL) return sign + '¥' + String(Math.round(r)); // 99.95 这类进位
+      return sign + '¥' + (Number.isInteger(r) ? String(r) : r.toFixed(1));
+    }
+    const r = Math.round(abs);
+    const sign = v < 0 && r > 0 ? '−' : '';
+    return sign + '¥' + r.toLocaleString('zh-CN');
   }
 
   function timeText(minute) {

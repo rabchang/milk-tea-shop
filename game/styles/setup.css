@@ -1,5 +1,5 @@
 /* =========================================================
-   半糖日常 2.2 · 准备阶段 UI（game/js/ui/setup.js）
+   半糖日常 2.3 · 准备阶段 UI（game/js/ui/setup.js）
    只新增 .setup-* 与少量 #setup-root 作用域样式；基础视觉
    复用 styles.css / styles/game.css 的 .btn/.chip/.eyebrow/
    .card/.empty-hint 等类与 CSS 变量。

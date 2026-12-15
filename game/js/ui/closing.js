@@ -1,4 +1,4 @@
-/* 半糖日常 2.2 · 打烊 / 日结 / 结局 UI（MT.UI.Closing）
+/* 半糖日常 2.3 · 打烊 / 日结 / 结局 UI（MT.UI.Closing）
  * 契约：game/docs/CONTRACT.md §4；权威行为在 game/js/core.js，本文件只读 state 并调用 MT.Core。
  * 容器：render(state, #closing-root) 打烊页；renderSettle(state, #settle-root) 日结 / 结局页。
  * 事件在各自的 root 上委托绑定一次，250ms 重渲染不会重复绑定。
@@ -127,8 +127,16 @@
   function fmtMoney(n) {
     const s = shell();
     if (s && typeof s.fmtMoney === 'function') return s.fmtMoney(n);
-    n = Number(n) || 0;
-    return (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('zh-CN');
+    // 兜底：规则同 Shell.fmtMoney —— 小于 ¥100 留一位小数，¥100 及以上取整加千分位
+    const v = Number(n) || 0, abs = Math.abs(v);
+    if (abs < 100) {
+      const r = Math.round(abs * 10) / 10;
+      const sign = v < 0 && r > 0 ? '−' : '';
+      if (r >= 100) return sign + '¥' + String(Math.round(r));
+      return sign + '¥' + (Number.isInteger(r) ? String(r) : r.toFixed(1));
+    }
+    const r = Math.round(abs);
+    return (v < 0 && r > 0 ? '−' : '') + '¥' + r.toLocaleString('zh-CN');
   }
   function timeText(minute) {
     const s = shell();

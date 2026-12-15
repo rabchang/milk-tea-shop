@@ -1,4 +1,4 @@
-/* 半糖日常 2.2 · 营业页 UI（MT.UI.Service）
+/* 半糖日常 2.3 · 营业页 UI（MT.UI.Service）
  * 契约：game/docs/CONTRACT.md §4；权威行为在 game/js/core.js，本文件只读 state 并调用 MT.Core。
  * 约定：
  *   - 模块闭包保存 selectedOrderId / draft / tab / result，250ms 重渲染不会丢掉手工杯草稿。
@@ -164,8 +164,16 @@
   function fmtMoney(n) {
     const s = shell();
     if (s && typeof s.fmtMoney === 'function') return s.fmtMoney(n);
-    n = Number(n) || 0;
-    return (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('zh-CN');
+    // 兜底：规则同 Shell.fmtMoney —— 小于 ¥100 留一位小数，¥100 及以上取整加千分位
+    const v = Number(n) || 0, abs = Math.abs(v);
+    if (abs < 100) {
+      const r = Math.round(abs * 10) / 10;
+      const sign = v < 0 && r > 0 ? '−' : '';
+      if (r >= 100) return sign + '¥' + String(Math.round(r));
+      return sign + '¥' + (Number.isInteger(r) ? String(r) : r.toFixed(1));
+    }
+    const r = Math.round(abs);
+    return (v < 0 && r > 0 ? '−' : '') + '¥' + r.toLocaleString('zh-CN');
   }
   function timeText(minute) {
     const s = shell();

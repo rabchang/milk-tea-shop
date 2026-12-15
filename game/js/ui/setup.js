@@ -1,4 +1,4 @@
-/* 半糖日常 2.2 · 准备阶段 UI（备料 / 菜单定价 / 团购活动 / 研发设备 / 员工 / 外卖）
+/* 半糖日常 2.3 · 准备阶段 UI（备料 / 菜单定价 / 团购活动 / 研发设备 / 员工 / 外卖）
  * 只读 state、只调用 MT.Core / MT.Data / MT.UI.Shell / MTArt / MT.App；不复制任何评分、需求或库存规则。
  * 契约：MT.UI.Setup.init(root) + MT.UI.Setup.render(state, root)，root = #setup-root。
  */
@@ -133,10 +133,19 @@
   function fmtMoney(n) {
     const sh = shell();
     if (sh && typeof sh.fmtMoney === 'function') return sh.fmtMoney(num(n, 0));
-    return (num(n, 0) < 0 ? '−' : '') + '¥' + Math.abs(Math.round(num(n, 0))).toLocaleString('zh-CN');
+    // 兜底：规则同 Shell.fmtMoney —— 小于 ¥100 留一位小数，¥100 及以上取整加千分位
+    const v = num(n, 0), abs = Math.abs(v);
+    if (abs < 100) {
+      const r = Math.round(abs * 10) / 10;
+      const sign = v < 0 && r > 0 ? '−' : '';
+      if (r >= 100) return sign + '¥' + String(Math.round(r));
+      return sign + '¥' + (Number.isInteger(r) ? String(r) : r.toFixed(1));
+    }
+    const r = Math.round(abs);
+    return (v < 0 && r > 0 ? '−' : '') + '¥' + r.toLocaleString('zh-CN');
   }
   function coin(n) {
-    // 金额口径统一到 Shell.fmtMoney：千分位 + 取整，和顶部 HUD、日结小票一致，
+    // 金额口径统一到 Shell.fmtMoney：小额留一位小数、大额取整加千分位，
     // 免得同一笔钱在资金页写成 ¥49626.2、在 HUD 写成 ¥49,626。
     return fmtMoney(n);
   }

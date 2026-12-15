@@ -1,4 +1,4 @@
-/* 半糖日常 2.2 · 数据目录
+/* 半糖日常 2.3 · 数据目录
  * 权威来源：game/docs/DATA_SPEC.md（字段与名单），状态/API 约定：game/docs/CONTRACT.md。
  * UMD：浏览器挂 window.MT.Data；Node 支持 module.exports。
  *

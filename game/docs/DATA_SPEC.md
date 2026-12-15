@@ -1,4 +1,4 @@
-# 半糖日常 2.2 · 数据规格（data.js）
+# 半糖日常 2.3 · 数据规格（data.js）
 
 目标文件：`game/js/data.js`。UMD：浏览器挂 `window.MT.Data`，Node 用 `module.exports = {...}`。
 
