@@ -172,7 +172,8 @@ b,strong,.stat-v,.price,.count,[class*="-price"],[class*="-num"]{font-variant-nu
 .speed-control{display:flex;gap:2px;padding:2px;border:var(--bw-2) solid var(--ink);border-radius:var(--r-2);background:var(--surface-3)}
 .speed-btn{
   min-width:28px;height:28px;padding:0 4px;border:0;border-radius:var(--r-1);background:transparent;
-  font-weight:900;font-size:var(--fs-micro);line-height:1;color:var(--ink-3);cursor:pointer
+  font-weight:900;font-size:var(--fs-micro);line-height:1;color:var(--ink-3);cursor:pointer;
+  transition:color var(--dur-1) var(--ease-out),background var(--dur-1) var(--ease-out)
 }
 .speed-btn:hover{color:var(--ink)}
 .speed-btn.is-active{background:var(--ink);color:var(--cream)}
