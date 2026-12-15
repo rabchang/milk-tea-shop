@@ -517,8 +517,8 @@
     return '<div class="svc-close-confirm" role="alert">' +
       '<div><b>现在打烊？</b><span>还有 ' + live + ' 单没完成，会被记为流失；今天的账照常结算。</span></div>' +
       '<div class="svc-close-confirm-actions">' +
-        '<button type="button" class="btn btn-sm" data-act="cancel-close">继续营业</button>' +
-        '<button type="button" class="btn btn-sm btn-primary" data-act="confirm-close">确定打烊</button>' +
+        '<button type="button" class="btn btn-sm" data-act="cancel-close" data-focus="cancel-close">继续营业</button>' +
+        '<button type="button" class="btn btn-sm btn-danger" data-act="confirm-close">确定打烊</button>' +
       '</div>' +
     '</div>';
   }
@@ -1303,6 +1303,11 @@
     ui.closeConfirm = true;
     ui.result = null;
     refreshSelf();
+    // 破坏性操作：默认焦点给「继续营业」，回车 / 空格不会误打烊
+    const btn = root && root.querySelector ? root.querySelector('[data-act="cancel-close"]') : null;
+    if (btn && typeof btn.focus === 'function') {
+      try { btn.focus({ preventScroll: true }); } catch (e) { btn.focus(); }
+    }
   }
   function confirmEarlyClose() {
     const state = stateNow();

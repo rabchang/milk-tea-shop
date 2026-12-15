@@ -389,7 +389,7 @@
         (wageDiscount > 0 ? '<div class="rline muted"><span>其中店长谈薪省下（原价 ' + esc(fmtMoney(wageGross)) + '）</span><b>' + esc(fmtMoney(wageDiscount)) + '</b></div>' : '') +
         '<div class="rline"><span>房租</span><b>' + esc(fmtMoney(-rent)) + '</b></div>' +
         '<div class="rline"><span>废料处理' + (wasteChosen ? '' : '（未选）') + '</span><b>' + (wasteChosen ? esc(fmtMoney(-wasteCost)) : '待定') + '</b></div>' +
-        '<div class="rline total"><span>预计净利' + (wasteChosen ? '' : '（未含废料处理费）') + '</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
+        '<div class="rline total' + (Math.round(profit) < 0 ? ' is-neg' : '') + '"><span>预计净利' + (wasteChosen ? '' : '（未含废料处理费）') + '</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         (wasteChosen ? '' : '<div class="rline muted"><span>按分类回收预估 −' + esc(fmtMoney(wasteEstimate)) + '，直接丢弃 ¥0</span><b>≈ ' + esc(fmtMoney(profit - wasteEstimate)) + '</b></div>') +
         '<div class="rline muted"><span>当前现金余额</span><b>' + esc(fmtMoney(state.cash)) + '</b></div>' +
       '</div>' +
@@ -533,7 +533,7 @@
         (branches.length ? '<div class="rline"><span>分店收入 · ' + branches.length + ' 家</span><b>' + esc(fmtMoney(branchIncome)) + '</b></div>' : '') +
         (branches.length ? '<div class="rline"><span>分店成本</span><b>' + esc(fmtMoney(-branchCost)) + '</b></div>' : '') +
         (branches.length ? '<div class="rline"><span>分店净利</span><b>' + esc(fmtMoney(branchProfit)) + '</b></div>' : '') +
-        '<div class="rline total"><span>今日净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
+        '<div class="rline total' + (Math.round(profit) < 0 ? ' is-neg' : '') + '"><span>今日净利</span><b>' + esc(fmtMoney(profit)) + '</b></div>' +
         (loans > 0 ? '<div class="rline"><span>应急借款 · ' + esc(loans) + ' 笔</span><b>+' + esc(fmtMoney(loans * loanAmount)) + '</b></div>' : '') +
         (bankInterest > 0 ? '<div class="rline"><span>其中贷款利息</span><b>' + esc(fmtMoney(-bankInterest)) + '</b></div>' : '') +
         (bankRepaid > 0 ? '<div class="rline"><span>银行还款</span><b>' + esc(fmtMoney(-bankRepaid)) + '</b></div>' : '') +

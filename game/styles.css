@@ -1078,6 +1078,14 @@ b,strong,.stat-v,.price,.count,[class*="-price"],[class*="-num"]{font-variant-nu
 .pause-card .btn{width:100%}
 .pause-note{display:block;margin-top:9px;font-size:var(--fs-micro);color:var(--ink-3);font-weight:700}
 
+/* 弹层进场：遮罩淡入 + 面板从下方 10px 弹入。
+   只挂在靠 hidden 切换的常驻容器上（玩法说明 / 暂停 / 游戏内对话框）；
+   营业中备料抽屉每 250ms 会被重建，挂上去动画会反复重播，所以不加。 */
+@keyframes maskIn{from{opacity:0}to{opacity:1}}
+@keyframes panelIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.modal-mask,.pause-screen{animation:maskIn var(--dur-2) var(--ease-out) both}
+.modal,.pause-card{animation:panelIn var(--dur-2) var(--ease-spring) both}
+
 /* ---------- 响应式 ---------- */
 @media (max-width:1180px){
   .prep-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
