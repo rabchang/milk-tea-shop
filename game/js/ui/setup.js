@@ -123,6 +123,11 @@
     ));
   }
 
+  // 空状态统一带一只空杯，避免一屏里出现好几个「只有一行字」的虚线框
+  function emptyHint(text) {
+    return '<div class="empty-hint"><svg class="ic empty-art" aria-hidden="true"><use href="#i-cup"/></svg>' + esc(text) + '</div>';
+  }
+
   function shell() { const w = win(); return (w && w.MT && w.MT.UI && w.MT.UI.Shell) || null; }
 
   function fmtMoney(n) {
@@ -131,10 +136,9 @@
     return (num(n, 0) < 0 ? '−' : '') + '¥' + Math.abs(Math.round(num(n, 0))).toLocaleString('zh-CN');
   }
   function coin(n) {
-    const v = Math.round(num(n, 0) * 10) / 10;
-    const abs = Math.abs(v);
-    const text = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
-    return (v < 0 ? '−' : '') + '¥' + text;
+    // 金额口径统一到 Shell.fmtMoney：千分位 + 取整，和顶部 HUD、日结小票一致，
+    // 免得同一笔钱在资金页写成 ¥49626.2、在 HUD 写成 ¥49,626。
+    return fmtMoney(n);
   }
   function timeText(minute) {
     const sh = shell();
@@ -433,7 +437,7 @@
   function render(state, root) {
     if (!state || !root) return;
     if (!core()) {
-      root.innerHTML = '<div class="empty-hint">页面没有加载完整，刷新一下。</div>';
+      root.innerHTML = emptyHint('页面没有加载完整，刷新一下。');
       return;
     }
     // 对话框开着但已经离开准备阶段（例如时间到点自动打烊）：直接收起，避免确认时才发现失效。
@@ -523,24 +527,40 @@
     const platformsOn = PLATFORMS.filter(p => s.platforms && s.platforms[p.id] && s.platforms[p.id].enabled).length;
     const debt = num(s.debt, 0);
     const env = core().envEffects ? core().envEffects(s) : { score: 0 };
+    const branches = s.chain && Array.isArray(s.chain.branches) ? s.chain.branches.length : 0;
+    const researchTotal = list('RESEARCH').length;
+    const envScore = num(env.score, 0);
+    // 徽章只放分子，分母挪到 title：满徽章时页签栏从 777px 压回 700px 以内，「资金」不再被裁掉
     const badges = {
       prep: tasks ? String(tasks) : '',
       menu: String(activeCount),
-      campaign: campaigns + '/2',
-      research: owned + '/' + list('RESEARCH').length,
-      env: env.score + '/12',
-      location: (s.chain && Array.isArray(s.chain.branches) ? s.chain.branches.length : 0) + '/2',
-      staff: roster + '/' + maxStaff,
-      platform: platformsOn ? platformsOn + '/2' : '',
+      campaign: String(campaigns),
+      research: String(owned),
+      env: String(envScore),
+      location: String(branches),
+      staff: String(roster),
+      platform: platformsOn ? String(platformsOn) : '',
       bank: debt > 0 ? '贷' : ''
+    };
+    const badgeTitles = {
+      prep: '进行中的备料 ' + tasks + ' 项',
+      menu: '在售 ' + activeCount + ' 款',
+      campaign: '进行中 ' + campaigns + ' / 2',
+      research: '已研发 ' + owned + ' / ' + researchTotal,
+      env: '环境 ' + envScore + ' / 12',
+      location: '分店 ' + branches + ' / 2',
+      staff: '员工 ' + roster + ' / ' + maxStaff,
+      platform: '已开通 ' + platformsOn + ' / 2',
+      bank: '有未还贷款'
     };
     const buttons = TABS.map(t => {
       const active = activeTab === t.id;
       const badge = badges[t.id];
+      const title = badgeTitles[t.id];
       return '<button type="button" role="tab" aria-selected="' + (active ? 'true' : 'false') + '"' +
         ' class="setup-tab' + (active ? ' is-active' : '') + '" data-act="tab" data-tab="' + t.id + '">' +
         '<span>' + t.label + '</span>' +
-        (badge ? '<span class="setup-tab-badge">' + esc(badge) + '</span>' : '') +
+        (badge ? '<span class="setup-tab-badge"' + (title ? ' title="' + esc(title) + '"' : '') + '>' + esc(badge) + '</span>' : '') +
       '</button>';
     }).join('');
     return '<nav class="setup-tabs" role="tablist" aria-label="准备阶段功能">' + buttons + '</nav>';
@@ -642,7 +662,7 @@
   function renderPrepTasks(s) {
     const tasks = s.prepTasks || [];
     if (!tasks.length) {
-      return '<div class="empty-hint">还没开始备料。</div>';
+      return emptyHint('还没开始备料。');
     }
     const c = core();
     const nowMin = num((s.clock || {}).minute, 0);
@@ -713,7 +733,7 @@
     const pantryHTML = pantry.length
       ? '<p class="setup-pantry">常备（免备料）：' + pantry.map(i => esc(i.name)).join('、') + '</p>'
       : '';
-    if (!rows) return '<div class="empty-hint">还没有备好的原料。</div>' + pantryHTML;
+    if (!rows) return emptyHint('还没有备好的原料。') + pantryHTML;
     return '<div class="setup-stock-list">' + rows + '</div>' + pantryHTML;
   }
 
@@ -788,7 +808,7 @@
 
     const listHTML = filtered.length
       ? filtered.map(item => renderMenuRow(s, byDrink, item)).join('')
-      : '<div class="empty-hint">没有找到这款饮品。</div>';
+      : emptyHint('没有找到这款饮品。');
 
     return '<div class="setup-stack">' +
       '<div class="setup-callout">定价是自己的事，客人会用订单投票；新品会自动上架，缺料时先在菜单里停售，避免客人等太久。研发带来的菜单加成看上面的「预计配方毛利」。</div>' +
@@ -906,7 +926,7 @@
         '</span>' +
         '<span class="setup-promo-foot">额度 ' + num(t.quota, 0) + ' 单 · ' + num(t.days, 0) + ' 天 · 费用 ' + coin(num(t.cost, 0)) + '</span>' +
       '</button>';
-    }).join('') : '<div class="empty-hint">这个渠道暂时没有可签的活动模板。</div>';
+    }).join('') : emptyHint('这个渠道暂时没有可签的活动模板。');
 
     const detail = selected ? renderCampaignDetail(s, selected) : '<p class="setup-note">选一个活动看看。</p>';
 
@@ -930,7 +950,7 @@
           '<button type="button" class="btn btn-sm" data-act="remove-campaign" data-id="' + esc(c.id) + '">提前结束</button>' +
         '</article>';
       }).join('') + '</div>'
-      : '<div class="empty-hint">还没开活动。</div>';
+      : emptyHint('还没开活动。');
 
     return '<div class="setup-stack">' +
       '<div class="setup-callout">活动能带来排队，也会压低客单价。今天预计 <b>' + num(f.groupBuyOrders, 0) + '</b> 单活动订单。</div>' +
@@ -1044,7 +1064,8 @@
     const unlock = unlockText(node.unlocks);
     let foot;
     if (isOwned) {
-      foot = '<span class="setup-tag is-ok">已研发</span>';
+      // 已研发只在头部挂一次「已研发」，底部不再重复（头部那个顶替了价格的位置）
+      foot = '';
     } else if (check.ok) {
       foot = '<button type="button" class="btn btn-sm btn-primary" data-act="buy-research" data-id="' + esc(node.id) + '">研发</button>' +
         '<span class="setup-cost">' + coin(num(node.cost, 0)) + '</span>';
@@ -1059,7 +1080,7 @@
       '</header>' +
       '<p class="setup-node-line"><span>解锁</span>' + esc(unlock) + '</p>' +
       '<p class="setup-node-line"><span>前置</span>' + prereqHTML + '</p>' +
-      '<div class="setup-node-foot">' + foot + '</div>' +
+      (foot ? '<div class="setup-node-foot">' + foot + '</div>' : '') +
     '</article>';
   }
 
@@ -1118,7 +1139,7 @@
 
   function renderEnvironment(s) {
     const C = core();
-    if (!C || typeof C.envEffects !== 'function') return '<div class="empty-hint">环境数据未就绪。</div>';
+    if (!C || typeof C.envEffects !== 'function') return emptyHint('环境数据未就绪。');
     const env = C.envEffects(s);
     const defs = list('ENVIRONMENT');
     const nodes = list('RESEARCH').filter(n => n.branch === 'env');
@@ -1163,7 +1184,7 @@
   // ---------------------------------------------------------------
   function renderLocation(s) {
     const C = core();
-    if (!C || typeof C.relocationOptions !== 'function') return '<div class="empty-hint">位置数据未就绪。</div>';
+    if (!C || typeof C.relocationOptions !== 'function') return emptyHint('位置数据未就绪。');
     const current = C.locationOf ? C.locationOf(s) : null;
     const options = C.relocationOptions(s);
     const branches = (s.chain && Array.isArray(s.chain.branches)) ? s.chain.branches : [];
@@ -1204,7 +1225,7 @@
             (f ? '<div class="setup-branch-kpi"><span>预计 <b>' + f.cups + '</b> 杯/天</span><span>净利 <b>' + coin(f.profit) + '</b></span></div>' : '') +
           '</div>';
         }).join('') + '</div>'
-      : '<div class="empty-hint">还没有分店。分店由店长全权经营，日结自动计入分店净利。</div>';
+      : emptyHint('还没有分店。分店由店长全权经营，日结自动计入分店净利。');
 
     const openCards = options.filter(loc => !loc.current).map(loc => {
       const buttons = managers.length
@@ -1274,7 +1295,7 @@
       const canPay = freeRefresh || num(s.cash, 0) >= refreshCost;
       const candidateCards = candidates.length
         ? '<div class="setup-candidates">' + candidates.map((c, index) => renderCandidate(s, c, index)).join('') + '</div>'
-        : '<div class="empty-hint">今天还没人上门。</div>';
+        : emptyHint('今天还没人上门。');
       candidatesHTML = '<section class="setup-card">' +
         '<header class="setup-card-head"><div><h3>今日候选</h3></div>' +
           '<div class="setup-head-actions">' +
@@ -1292,7 +1313,7 @@
 
     const rosterHTML = roster.length
       ? '<div class="setup-candidates">' + roster.map(st => renderRosterPerson(s, st)).join('') + '</div>'
-      : '<div class="empty-hint">还没招人。</div>';
+      : emptyHint('还没招人。');
 
     // 兼职熟练度随机 2–4 级，预览按中间值 3 级算；实际日薪由 Core 按真实熟练度再算。
     const tempSkill = Math.round(((num((data().BALANCE || {}).staff && (data().BALANCE || {}).staff.tempSkillMin, 2)
@@ -1483,7 +1504,7 @@
           (loan.overdue ? '<span class="setup-badge is-warn">已逾期</span>' : '') +
           '<button type="button" class="btn btn-sm" data-act="repay-loan" data-id="' + esc(loan.id) + '">还清</button>' +
         '</div>').join('')
-      : '<div class="empty-hint">没有未还贷款。</div>';
+      : emptyHint('没有未还贷款。');
     const offerRows = options.map(o => '<article class="setup-loan-offer' + (o.canTake ? '' : ' is-disabled') + '">' +
       '<header><b>' + esc(o.name) + '</b><span>' + coin(o.amount) + '</span></header>' +
       '<p>期限 ' + num(o.termDays, 0) + ' 天 · 费率 ' + pct(num(o.rate, 0)) + '</p>' +
@@ -1574,7 +1595,7 @@
         return '<div class="setup-delivery-row"><b>' + esc(d ? d.name : m.drinkId) + '</b>' +
           '<span>堂食 ' + coin(m.price) + ' · 外卖 ' + coin(m.deliveryPrice) + '</span></div>';
       }).join('')
-      : '<div class="empty-hint">还没有在售饮品。</div>';
+      : emptyHint('还没有在售饮品。');
 
     return '<div class="setup-stack">' +
       '<div class="setup-callout">平台能多卖几杯，也会抽成。评分低了，单子就少。</div>' +

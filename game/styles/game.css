@@ -40,10 +40,12 @@
 
 /* Empty-state helper used by setup/service modules. */
 .empty-hint {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
   border: var(--bw-1) dashed var(--line-2); border-radius: var(--r-3); padding: 12px 14px;
-  text-align: center; color: var(--ink-3); font-size:var(--fs-micro); line-height: 1.65;
+  text-align: center; color: var(--ink-3); font-size:var(--fs-micro); line-height:1.65;
   background: var(--surface-2); font-weight: 600;
 }
+.empty-hint .empty-art { width: 20px; height: 20px; opacity: .7; }
 .mini-label { font-size:var(--fs-micro); font-weight: 900; letter-spacing: var(--ls-mid); color: var(--ink-3); }
 .ui-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .ui-spread { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

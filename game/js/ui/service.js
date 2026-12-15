@@ -106,6 +106,10 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  // 空状态统一带一只空杯，避免一屏里出现好几个「只有一行字」的虚线框
+  function emptyHint(text) {
+    return '<div class="empty-hint"><svg class="ic empty-art" aria-hidden="true"><use href="#i-cup"/></svg>' + esc(text) + '</div>';
+  }
   function clampNum(n, min, max) {
     n = Number(n);
     if (!isFinite(n)) n = min;
@@ -585,9 +589,9 @@
       if (manualEligible(queuedList[i])) { nextId = queuedList[i].id; break; }
     }
     if (!ordersOf(state).length) {
-      body = '<div class="empty-hint">还没来客人。</div>';
+      body = emptyHint('还没来客人。');
     } else if (!visible.length) {
-      body = '<div class="empty-hint">这一栏还没有单。</div>';
+      body = emptyHint('这一栏还没有单。');
     } else {
       body = visible.map(function (def) {
         const list = groups[def.id];
@@ -600,7 +604,7 @@
           (list.length
             ? '<div class="svc-orders">' + shown.map(function (o) { return orderCardHtml(state, o, o.id === nextId); }).join('') + '</div>' +
               (rest > 0 ? '<p class="svc-more">还有 ' + rest + ' 单未显示</p>' : '')
-            : '<div class="empty-hint">暂无' + esc(def.label) + '订单。</div>') +
+            : emptyHint('暂无' + def.label + '订单。')) +
         '</div>';
       }).join('');
     }
@@ -971,7 +975,7 @@
             '<button type="button" class="btn btn-sm btn-primary" data-act="collect-prep" data-id="' + esc(t.id) + '">起锅收取</button></div>' +
         '</div>';
       }).join('')
-      : '<div class="empty-hint">这个工位暂时空闲。</div>';
+      : emptyHint('这个工位暂时空闲。');
     const ingHtml = ings.length
       ? ings.map(i => {
         const b = clampNum(ui.prepBatches[i.id] || 1, 1, 3);
@@ -996,7 +1000,7 @@
           '</div>' +
         '</div>';
       }).join('')
-      : '<div class="empty-hint">这个工位还没有解锁的原料。</div>';
+      : emptyHint('这个工位还没有解锁的原料。');
     return '<div class="svc-prep-mask">' +
       '<section class="svc-prep-panel" role="dialog" aria-modal="true" aria-label="营业中备料">' +
         '<header class="svc-prep-head"><div><h2>备料间</h2>' +
@@ -1026,7 +1030,7 @@
       (eff ? ' · 制作工位 ' + eff.stations + ' · 备料工位 ' + eff.teaSlots + ' 茶炉' : '') + '</span></div>';
     if (!roster.length) {
       return '<section class="card svc-card">' + head +
-        '<div class="empty-hint">还没招人。</div>' +
+        emptyHint('还没招人。') +
       '</section>';
     }
     const cards = roster.map(function (s) {
@@ -1082,7 +1086,7 @@
   function buildHtml(state) {
     if (!state) return '';
     if (state.phase !== 'service') {
-      return '<div class="svc"><div class="empty-hint">还没开门。</div></div>';
+      return '<div class="svc">' + emptyHint('还没开门。') + '</div>';
     }
     return '<div class="svc">' +
       statusBarHtml(state) +

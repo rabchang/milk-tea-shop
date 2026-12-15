@@ -75,6 +75,10 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  // 空状态统一带一只空杯，避免一屏里出现好几个「只有一行字」的虚线框
+  function emptyHint(text) {
+    return '<div class="empty-hint"><svg class="ic empty-art" aria-hidden="true"><use href="#i-cup"/></svg>' + esc(text) + '</div>';
+  }
   function clampNum(n, min, max) {
     n = Number(n);
     if (!isFinite(n)) n = min;
@@ -417,7 +421,7 @@
     }).join('');
     return '<section class="card cls-card">' +
       '<div class="card-head"><div><span class="label">员工工资</span></div><span class="hint">实付 ' + esc(fmtMoney(paid)) + '</span></div>' +
-      (rows || '<div class="empty-hint">没有员工，今天不用开工资。</div>') +
+      (rows || emptyHint('没有员工，今天不用开工资。')) +
       (rows ? '<div class="cls-ledger cls-wage-ledger">' +
         '<div class="rline muted"><span>日薪原价合计</span><b>' + esc(fmtMoney(gross)) + '</b></div>' +
         (wageDiscount > 0 ? '<div class="rline muted"><span>店长谈薪折扣</span><b>−' + esc(fmtMoney(wageDiscount)) + '</b></div>' : '') +

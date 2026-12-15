@@ -368,8 +368,6 @@
 .setup-node.is-buyable { border-color: var(--warn-line); background: var(--accent-soft); }
 .setup-node-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .setup-node-head b { font-size: var(--fs-xs); font-weight: 900; line-height: 1.25; overflow-wrap: anywhere; }
-/* 已研发节点：head 与 foot 各有一个「已研发」，foot 那个隐藏（head 那个才有信息量） */
-.setup-node.is-owned .setup-node-foot .setup-tag.is-ok { display: none; }
 .setup-node-line {
   margin: 0; font-size:var(--fs-micro); line-height: 1.55; color: var(--ink-2); font-weight: 600;
   overflow-wrap: anywhere;
